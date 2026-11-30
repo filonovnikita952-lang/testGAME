@@ -509,12 +509,6 @@
                                                     </summary>
                                                     <p class="muted">Use attributes, current stats, and equipment values (e.g. STR, ArmorClass, ArmorBaseDef).</p>
                                                     <div class="formula-grid">
-                                                        <div class="formula-row" data-formula-row data-formula-key="mana">
-                                                            <div class="formula-row__label">Mana</div>
-                                                            <div class="formula-row__value" data-formula-result>—</div>
-                                                            <input type="text" placeholder="e.g. (INT / 2 + 1)" data-formula-input>
-                                                            <div class="formula-row__error" data-formula-error></div>
-                                                        </div>
                                                         <div class="formula-row" data-formula-row data-formula-key="armor_class">
                                                             <div class="formula-row__label">Armor Class</div>
                                                             <div class="formula-row__value" data-formula-result>—</div>
@@ -569,12 +563,6 @@
                                                             <div class="formula-row__label">HP Right Leg</div>
                                                             <div class="formula-row__value" data-formula-result>—</div>
                                                             <input type="text" placeholder="e.g. MaxHP * 0.5" data-formula-input>
-                                                            <div class="formula-row__error" data-formula-error></div>
-                                                        </div>
-                                                        <div class="formula-row" data-formula-row data-formula-key="reason">
-                                                            <div class="formula-row__label">Reason</div>
-                                                            <div class="formula-row__value" data-formula-result>—</div>
-                                                            <input type="text" placeholder="e.g. WIS + INT / 2" data-formula-input>
                                                             <div class="formula-row__error" data-formula-error></div>
                                                         </div>
                                                     </div>
@@ -1418,6 +1406,6 @@
     window.LOBBY_INVENTORIES = {{ inventory_payloads | tojson }};
     window.LOBBY_TRANSFER_PLAYERS = {{ transfer_players | tojson }};
 </script>
-<script src="{{ url_for('static', filename='inventory.js', v='character-20261130') }}" defer></script>
+<script src="{{ url_for('static', filename='inventory.js', v='formulas-20261130') }}" defer></script>
 <script src="{{ url_for('static', filename='lobby.js') }}" defer></script>
 {% endblock %}
