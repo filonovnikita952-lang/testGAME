@@ -147,3 +147,21 @@ body { min-height: 100vh; }
 .page, .header { animation: none; }
 .header .user-chip span { min-width: 0; overflow-wrap: anywhere; }
 .header .user-chip > a { flex-shrink: 0; }
+
+/* Keep edit-mode controls genuinely hidden, regardless of component display rules. */
+.notes-panel__input.is-hidden, .condition-editor.is-hidden, .condition-text.is-hidden,
+.notes-panel__input[hidden] { display: none !important; }
+[data-notes-cancel].is-hidden, [data-notes-save].is-hidden, [data-notes-edit].is-hidden { display: none; }
+.condition-editor { display: grid; gap: 10px; min-width: 0; }
+.condition-editor textarea { display: block; width: 100%; max-width: 100%; box-sizing: border-box; resize: vertical; }
+.condition-text, .featured-ability__description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.formula-toggle { cursor: pointer; min-height: 44px; }
+.formula-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.featured-ability { min-width: 0; overflow-wrap: anywhere; }
+.featured-ability dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; }
+.featured-ability dd { margin: 0; }
+@media (min-width: 1024px) {
+    .page--rules { width: 100%; max-width: 1920px; box-sizing: border-box; padding-inline: clamp(20px, 2vw, 48px); }
+    .rules-categories { flex-basis: 230px; }
+    .rules-card__body { max-width: 85ch; }
+}

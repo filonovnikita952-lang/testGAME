@@ -272,7 +272,7 @@
                                                 </div>
                                                 <div>
                                                     <span class="lobby-info__label">Майст</span>
-                                                    <input type="number" min="2" max="7" data-character-mastery-input>
+                                                    <strong data-character-mastery-input title="Залежить від суми базових характеристик">1</strong>
                                                 </div>
                                                 <div>
                                                     <span class="lobby-info__label">KI</span>
@@ -502,11 +502,11 @@
                                                 </ul>
                                             </div>
                                             {% if is_master_user %}
-                                                <div class="inventory-panel panel-secondary lobby-panel dra-card" data-formula-section>
-                                                    <div class="panel-header">
+                                                <details class="inventory-panel panel-secondary lobby-panel dra-card" data-formula-section>
+                                                    <summary class="panel-header formula-toggle">
                                                         <span class="panel-title">Formulas</span>
-                                                        <span class="panel-tag">DERIVED</span>
-                                                    </div>
+                                                        <span class="panel-tag">Розгорнути / згорнути</span>
+                                                    </summary>
                                                     <p class="muted">Use attributes, current stats, and equipment values (e.g. STR, ArmorClass, ArmorBaseDef).</p>
                                                     <div class="formula-grid">
                                                         <div class="formula-row" data-formula-row data-formula-key="mana">
@@ -582,19 +582,29 @@
                                                         <button type="button" class="button ghost" data-formula-test>Test/Recalculate</button>
                                                         <button type="button" class="button" data-formula-save>Save</button>
                                                     </div>
-                                                </div>
+                                                </details>
                                             {% endif %}
                                             <div class="inventory-panel panel-secondary lobby-panel dra-card">
                                                 <div class="panel-header">
                                                     <span class="panel-title">Дебафи</span>
                                                 </div>
-                                                <p class="muted">Немає активних дебафів.</p>
+                                                <p class="muted condition-text" data-condition-view="debuffs">Немає активних дебафів.</p>
+                                                <form class="condition-editor is-hidden" data-condition-form="debuffs">
+                                                    <label>Опис стану<textarea maxlength="5000" rows="3" data-condition-input="debuffs"></textarea></label>
+                                                    <button type="submit" class="button small">Зберегти</button>
+                                                    <span role="status" data-condition-status></span>
+                                                </form>
                                             </div>
                                             <div class="inventory-panel panel-secondary lobby-panel dra-card">
                                                 <div class="panel-header">
                                                     <span class="panel-title">Хвороби</span>
                                                 </div>
-                                                <p class="muted">Немає активних хвороб.</p>
+                                                <p class="muted condition-text" data-condition-view="diseases">Немає активних хвороб.</p>
+                                                <form class="condition-editor is-hidden" data-condition-form="diseases">
+                                                    <label>Опис стану<textarea maxlength="5000" rows="3" data-condition-input="diseases"></textarea></label>
+                                                    <button type="submit" class="button small">Зберегти</button>
+                                                    <span role="status" data-condition-status></span>
+                                                </form>
                                             </div>
                                         </section>
                                         <section class="lobby-tab__panel lobby-tab__panel--attributes">
@@ -668,7 +678,6 @@
                                                         <span class="attributes-radar__tag">MOD</span>
                                                     </div>
                                                     <svg class="attributes-radar__svg" viewBox="-160 -160 320 320" aria-label="Attribute modifiers radar"></svg>
-                                                    <div class="attributes-radar__scale">-3 … +7</div>
                                                 </div>
                                             </div>
                                         </section>
@@ -680,7 +689,7 @@
                                                 </div>
                                                 <div class="notes-panel">
                                                     <textarea
-                                                        class="notes-panel__input"
+                                                        class="notes-panel__input is-hidden" hidden
                                                         placeholder="Нотатки про персонажа..."
                                                         data-notes-input
                                                     ></textarea>
@@ -690,6 +699,7 @@
                                                         <div class="notes-panel__buttons">
                                                             <button type="button" class="button ghost" data-notes-edit>Редагувати</button>
                                                             <button type="button" class="button ghost" data-notes-save>Зберегти</button>
+                                                            <button type="button" class="button ghost is-hidden" data-notes-cancel>Скасувати</button>
                                                         </div>
                                                     </div>
                                                 </div>
@@ -1408,6 +1418,6 @@
     window.LOBBY_INVENTORIES = {{ inventory_payloads | tojson }};
     window.LOBBY_TRANSFER_PLAYERS = {{ transfer_players | tojson }};
 </script>
-<script src="{{ url_for('static', filename='inventory.js', v='mobile-20261113') }}" defer></script>
+<script src="{{ url_for('static', filename='inventory.js', v='character-20261130') }}" defer></script>
 <script src="{{ url_for('static', filename='lobby.js') }}" defer></script>
 {% endblock %}

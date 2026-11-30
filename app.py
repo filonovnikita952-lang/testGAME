@@ -111,9 +111,9 @@ CLASS_MOD_KI = {
     'psychic': 1.5,
     '???': 0,
 }
-MASTERY_MIN = 2
-MASTERY_MAX = 7
-DEFAULT_MASTERY = 2
+MASTERY_MIN = 1
+MASTERY_MAX = 5
+DEFAULT_MASTERY = 1
 SKILL_CHECK_TIME_LIMIT = 30
 SKILL_CHECK_PENDING_LIMIT = 30
 SKILL_LEVEL_ORDER = ['BR', '0', '1', '2', '3', '4', '5', '6', '7']
@@ -541,6 +541,8 @@ class CharacterAttributes(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('userid.id'), nullable=False, unique=True)
     race = db.Column(db.String(40), nullable=True)
+    debuffs = db.Column(db.Text, nullable=False, default='')
+    diseases = db.Column(db.Text, nullable=False, default='')
     mastery = db.Column(db.Integer, nullable=False, default=DEFAULT_MASTERY)
     strength = db.Column(db.Integer, nullable=False, default=4)
     dexterity = db.Column(db.Integer, nullable=False, default=4)
@@ -1044,6 +1046,10 @@ def _ensure_character_attributes_columns():
     inspector = inspect(db.engine)
     if 'character_attributes' in inspector.get_table_names():
         columns = {column['name'] for column in inspector.get_columns('character_attributes')}
+        for field_name in ('debuffs', 'diseases'):
+            if field_name not in columns:
+                db.session.execute(text(f"ALTER TABLE character_attributes ADD COLUMN {field_name} TEXT NOT NULL DEFAULT ''"))
+                db.session.commit()
         if 'race' not in columns:
             db.session.execute(text('ALTER TABLE character_attributes ADD COLUMN race VARCHAR(40)'))
             db.session.commit()
@@ -2272,19 +2278,23 @@ ATTRIBUTE_COLUMN_MAP = {
 }
 
 
+def mastery_from_attributes(attributes: CharacterAttributes) -> int:
+    """Use only the six stored base attributes, never modifiers or equipment."""
+    total = sum(getattr(attributes, column) or 0 for column in ATTRIBUTE_COLUMN_MAP.values())
+    return 1 + sum(total >= threshold for threshold in (54, 150, 294, 486))
+
+
 def ensure_character_attributes(user_id: int) -> CharacterAttributes:
     attributes = CharacterAttributes.query.filter_by(user_id=user_id).first()
     if not attributes:
         attributes = CharacterAttributes(user_id=user_id)
         db.session.add(attributes)
-    if attributes.mastery is None:
-        attributes.mastery = DEFAULT_MASTERY
-    attributes.mastery = max(MASTERY_MIN, min(attributes.mastery, MASTERY_MAX))
     if attributes.race is None:
         attributes.race = ''
     for key, column in ATTRIBUTE_COLUMN_MAP.items():
         if getattr(attributes, column) is None:
             setattr(attributes, column, 4)
+    attributes.mastery = mastery_from_attributes(attributes)
     db.session.commit()
     return attributes
 
@@ -2914,7 +2924,7 @@ def compute_character_derived_stats(
     formula = resolve_attribute_formula()
     modifiers = compute_attribute_modifiers(attributes, formula)
     class_mod = CLASS_MOD_KI.get(user.character_class or '???', 0)
-    mastery = max(MASTERY_MIN, min(attributes.mastery or DEFAULT_MASTERY, MASTERY_MAX))
+    mastery = mastery_from_attributes(attributes)
     ki_base = mastery * (2 + modifiers.get('wis', 0)) * class_mod
     ki_max = max(1, math.floor(ki_base))
     ki_current = stats.ki_current if stats.ki_current is not None else min(ki_max, 100)
@@ -2935,7 +2945,9 @@ def build_attributes_payload(user_id: int, viewer: Optional[User], lobby_id: Opt
     modifiers = compute_attribute_modifiers(attributes, formula)
     return {
         'race': attributes.race or '',
-        'mastery': attributes.mastery,
+        'mastery': mastery_from_attributes(attributes),
+        'debuffs': attributes.debuffs or '',
+        'diseases': attributes.diseases or '',
         'stats': {
             'str': attributes.strength,
             'dex': attributes.dexterity,
@@ -3520,7 +3532,26 @@ def handle_integrity_error(_error):
 @app.route('/')
 @app.route('/index')
 def index():
-    return render_template('index.html', user=current_user())
+    user = current_user()
+    ability = None
+    # Skill browsing already requires authentication; do not expose it to guests.
+    if user:
+        eligible = (db.session.query(SkillDefinition, SkillCategory.name.label('class_name'))
+                    .join(SkillBranch, SkillDefinition.branch_id == SkillBranch.id)
+                    .join(SkillSubclass, SkillBranch.subclass_id == SkillSubclass.id)
+                    .join(SkillCategory, SkillSubclass.category_id == SkillCategory.id)
+                    .filter(SkillDefinition.is_enabled.is_(True), SkillCategory.sort_order.in_((1, 2, 3, 4, 5))))
+        count = eligible.count()
+        if count:
+            skill, class_name = eligible.order_by(SkillDefinition.id).offset(random.randrange(count)).first()
+            ability = {'name': skill.name, 'class_name': class_name, 'description': skill.description,
+                       'level': skill.level_key, 'type': skill.ability_type, 'cost': skill.cost_int,
+                       'distance_type': skill.distance_type, 'distance': skill.distance_int,
+                       'components': skill.components, 'cast_time': skill.cast_time_seconds,
+                       'duration': skill.duration_seconds}
+    response = app.make_response(render_template('index.html', user=user, featured_ability=ability))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @app.route('/profile', methods=['GET', 'POST'])
@@ -3911,11 +3942,6 @@ def log_out():
     session.pop('user_id', None)
     flash('Ви вийшли з акаунту.', 'info')
     return redirect(url_for('index'))
-
-
-@app.route('/News')
-def news():
-    return render_template('News.html', user=current_user())
 
 
 @app.route('/rules')
@@ -6341,7 +6367,8 @@ def update_character_profile(lobby_id: int, user_id: int):
         return error_response
     data = request.get_json(silent=True) or {}
     race = data.get('race')
-    mastery = data.get('mastery')
+    if 'mastery' in data:
+        return jsonify({'ok': False, 'error': 'mastery_is_derived'}), 400
     ki_current = data.get('ki_current')
     health_fields = {
         'hp_head',
@@ -6355,14 +6382,11 @@ def update_character_profile(lobby_id: int, user_id: int):
         'reason',
     }
     has_health_update = any(field in data for field in health_fields)
-    if race is None and mastery is None and ki_current is None and not has_health_update:
+    if race is None and ki_current is None and not has_health_update:
         return jsonify({'ok': False, 'error': 'invalid_payload'}), 400
     attributes = ensure_character_attributes(user_id)
     if race is not None:
         attributes.race = str(race).strip()
-    if mastery is not None:
-        mastery_value = parse_int(mastery, attributes.mastery, minimum=MASTERY_MIN)
-        attributes.mastery = min(mastery_value, MASTERY_MAX)
     db.session.commit()
     target_user = User.query.get(user_id)
     if not target_user:
@@ -6409,6 +6433,25 @@ def update_character_profile(lobby_id: int, user_id: int):
     })
 
 
+@app.route('/api/lobby/<int:lobby_id>/character/<int:user_id>/conditions', methods=['POST'])
+def update_character_conditions(lobby_id: int, user_id: int):
+    user = require_user()
+    if not is_master(user, lobby_id):
+        return jsonify({'error': 'forbidden'}), 403
+    if not LobbyMember.query.filter_by(lobby_id=lobby_id, user_id=user_id).first():
+        return jsonify({'error': 'not_in_lobby'}), 403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data or set(data) - {'debuffs', 'diseases'}:
+        return jsonify({'error': 'invalid_payload'}), 400
+    if any(not isinstance(value, str) or len(value) > 5000 for value in data.values()):
+        return jsonify({'error': 'invalid_conditions'}), 400
+    attributes = ensure_character_attributes(user_id)
+    for key, value in data.items():
+        setattr(attributes, key, value.strip())
+    db.session.commit()
+    return jsonify({'ok': True, 'attributes': build_attributes_payload(user_id, user, lobby_id)})
+
+
 @app.route('/api/master/attributes/update', methods=['POST'])
 def update_character_attributes():
     user = require_user()
@@ -6429,12 +6472,12 @@ def update_character_attributes():
     if 'race' in data:
         attributes.race = (data.get('race') or '').strip()
     if 'mastery' in data:
-        attributes.mastery = parse_int(data.get('mastery'), attributes.mastery, minimum=MASTERY_MIN)
-        attributes.mastery = min(attributes.mastery, MASTERY_MAX)
+        return jsonify({'error': 'mastery_is_derived'}), 400
     for stat_key, column in ATTRIBUTE_COLUMN_MAP.items():
         if stat_key in data:
             value = parse_int(data.get(stat_key), getattr(attributes, column), minimum=0)
             setattr(attributes, column, value)
+    attributes.mastery = mastery_from_attributes(attributes)
     db.session.commit()
     recompute_character_formulas(lobby_id, target_user_id, actor_id=user.id)
     viewer = user
