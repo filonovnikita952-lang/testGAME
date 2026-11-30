@@ -120,7 +120,6 @@ SKILL_LEVEL_ORDER = ['BR', '0', '1', '2', '3', '4', '5', '6', '7']
 
 ROLL_INVALID_MESSAGE = 'Невірний кидок'
 CHARACTER_STAT_FORMULA_KEYS = {
-    'mana': 'Mana',
     'armor_class': 'Armor Class',
     'max_hp': 'Max HP',
     'hp_head': 'HP Head',
@@ -130,10 +129,8 @@ CHARACTER_STAT_FORMULA_KEYS = {
     'hp_right_arm': 'HP Right Arm',
     'hp_left_leg': 'HP Left Leg',
     'hp_right_leg': 'HP Right Leg',
-    'reason': 'Reason',
 }
 CHARACTER_FORMULA_FIELD_MAP = {
-    'mana': 'mana_max',
     'armor_class': 'armor_class',
     'max_hp': 'hp_max',
     'hp_head': 'hp_head',
@@ -143,11 +140,9 @@ CHARACTER_FORMULA_FIELD_MAP = {
     'hp_right_arm': 'hp_right_arm',
     'hp_left_leg': 'hp_left_leg',
     'hp_right_leg': 'hp_right_leg',
-    'reason': 'reason',
 }
 CHARACTER_FORMULA_ORDER = [
     'max_hp',
-    'mana',
     'armor_class',
     'hp_head',
     'hp_torso',
@@ -156,7 +151,6 @@ CHARACTER_FORMULA_ORDER = [
     'hp_right_arm',
     'hp_left_leg',
     'hp_right_leg',
-    'reason',
 ]
 
 
@@ -2920,16 +2914,17 @@ def compute_character_derived_stats(
     user: User,
     stats: CharacterStats,
     attributes: CharacterAttributes,
-) -> dict[str, int]:
+) -> dict[str, object]:
     formula = resolve_attribute_formula()
     modifiers = compute_attribute_modifiers(attributes, formula)
     class_mod = CLASS_MOD_KI.get(user.character_class or '???', 0)
     mastery = mastery_from_attributes(attributes)
-    ki_base = mastery * (2 + modifiers.get('wis', 0)) * class_mod
-    ki_max = max(1, math.floor(ki_base))
+    ki_base = (mastery + math.sqrt(max(attributes.wisdom or 0, 0))) * class_mod
+    ki_max = max(0, math.floor(ki_base))
     ki_current = stats.ki_current if stats.ki_current is not None else min(ki_max, 100)
     ki_current = max(ki_current, 0)
-    speed = (modifiers.get('dex', 0) + 3) * 2
+    dex_modifier = modifiers.get('dex', 0)
+    speed = 0 if dex_modifier <= -3 else 9 + 1.5 * dex_modifier
     return {
         'ki_max': ki_max,
         'ki_current': ki_current,

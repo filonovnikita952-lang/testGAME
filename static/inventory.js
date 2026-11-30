@@ -46,7 +46,6 @@
     };
 
     const formulaStatMap = {
-        mana: 'mana_max',
         armor_class: 'armor_class',
         max_hp: 'hp_max',
         hp_head: 'hp_head',
@@ -56,7 +55,6 @@
         hp_right_arm: 'hp_right_arm',
         hp_left_leg: 'hp_left_leg',
         hp_right_leg: 'hp_right_leg',
-        reason: 'reason',
     };
     const healthStatConfig = {
         hp_head: { multiplier: 0.3 },
