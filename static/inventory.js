@@ -399,12 +399,6 @@
                     this.startRaceEdit();
                 });
             }
-            if (this.characterMasteryInput) {
-                this.characterMasteryInput.addEventListener('change', () => {
-                    if (!this.canEditProfile()) return;
-                    this.saveCharacterProfile();
-                });
-            }
             if (this.kiCurrentInput) {
                 this.kiCurrentInput.addEventListener('change', () => {
                     if (!this.canEditProfile()) return;
@@ -488,6 +482,44 @@
                 });
             });
 
+            this.root.querySelectorAll('[data-condition-form]').forEach((form) => {
+                form.addEventListener('submit', async (event) => {
+                    event.preventDefault();
+                    if (!this.permissions.is_master || form.dataset.saving) return;
+                    const key = form.dataset.conditionForm;
+                    const input = form.querySelector('textarea');
+                    const status = form.querySelector('[data-condition-status]');
+                    const playerId = this.selectedPlayerId;
+                    const value = input.value;
+                    form.dataset.saving = 'true';
+                    form.querySelector('button').disabled = true;
+                    status.textContent = 'Збереження…';
+                    try {
+                        const response = await fetch(
+                            '/api/lobby/' + this.lobbyId + '/character/' + playerId + '/conditions', {
+                                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ [key]: value }),
+                            });
+                        if (!response.ok) throw new Error('Save failed');
+                        const data = await response.json();
+                        if (this.selectedPlayerId === playerId) {
+                            this.attributes = data.attributes;
+                            input.dataset.saved = value.trim();
+                            input.dataset.dirty = input.value.trim() === value.trim() ? '' : 'true';
+                            status.textContent = 'Збережено';
+                            this.updateConditionsUI();
+                        }
+                    } catch (error) {
+                        if (this.selectedPlayerId === playerId) status.textContent = 'Не вдалося зберегти. Спробуйте ще раз.';
+                    } finally {
+                        delete form.dataset.saving;
+                        form.querySelector('button').disabled = !this.permissions.is_master;
+                    }
+                });
+                form.querySelector('textarea').addEventListener('input', (event) => {
+                    event.target.dataset.dirty = 'true';
+                });
+            });
             if (this.notesSaveButton) {
                 this.notesSaveButton.addEventListener('click', () => {
                     this.saveNotes({ switchToView: true });
@@ -501,9 +533,14 @@
             if (this.notesInput) {
                 this.notesInput.addEventListener('input', () => {
                     this.setNotesStatus('unsaved');
-                    this.scheduleNotesSave();
                 });
             }
+            this.root.querySelector('[data-notes-cancel]')?.addEventListener('click', () => {
+                if (this.notesSaving) return;
+                this.notesInput.value = this.notesPayload?.notes_text || '';
+                this.setNotesMode('view');
+                this.setNotesStatus('saved');
+            });
             if (this.notesRendered) {
                 this.notesRendered.addEventListener('click', (event) => {
                     if (this.notesMode !== 'view') return;
@@ -844,6 +881,7 @@
             this.updateStatsUI();
             this.updateClassUI(payload.user);
             this.updateAttributesUI();
+            this.updateConditionsUI();
             if (this.loadedProfileId !== this.selectedPlayerId) {
                 this.loadedProfileId = this.selectedPlayerId;
                 this.loadFormulas();
@@ -2044,9 +2082,6 @@
             if (this.characterRaceEditButton) {
                 this.characterRaceEditButton.disabled = !this.canEditProfile();
             }
-            if (this.characterMasteryInput) {
-                this.characterMasteryInput.disabled = !this.canEditProfile();
-            }
             if (this.kiCurrentInput) {
                 this.kiCurrentInput.disabled = !this.canEditProfile();
             }
@@ -2227,9 +2262,11 @@
         updateNotesUI() {
             const canEditNotes = this.canEditNotes();
             const isEditing = this.notesMode === 'edit' && canEditNotes;
+            this.root.querySelector('[data-notes-cancel]')?.classList.toggle('is-hidden', !isEditing);
             if (this.notesInput) {
                 this.notesInput.disabled = !canEditNotes;
                 this.notesInput.classList.toggle('is-hidden', !isEditing);
+                this.notesInput.hidden = !isEditing;
             }
             if (this.notesRendered) {
                 if (isEditing) {
@@ -2637,7 +2674,7 @@
             const stats = this.attributes.stats || {};
             const modifiers = this.attributes.modifiers || {};
             const race = this.attributes.race || '';
-            const mastery = this.attributes.mastery ?? 2;
+            const mastery = this.attributes.mastery ?? 1;
             if (this.characterRaceText) {
                 this.characterRaceText.textContent = race || '—';
             }
@@ -2645,7 +2682,7 @@
                 this.characterRaceInput.value = race.slice(0, 20);
             }
             if (this.characterMasteryInput) {
-                this.characterMasteryInput.value = `${mastery}`;
+                this.characterMasteryInput.textContent = `${mastery}`;
             }
             this.attributeRows.forEach((row) => {
                 const statKey = row.dataset.attributeKey;
@@ -2764,9 +2801,34 @@
             }
         }
 
+        updateConditionsUI() {
+            const empty = { debuffs: 'Немає активних дебафів.', diseases: 'Немає активних хвороб.' };
+            this.root.querySelectorAll('[data-condition-form]').forEach((form) => {
+                const key = form.dataset.conditionForm;
+                const input = form.querySelector('textarea');
+                const view = this.root.querySelector('[data-condition-view="' + key + '"]');
+                const changedPlayer = input.dataset.playerId !== String(this.selectedPlayerId);
+                if (changedPlayer || !input.dataset.dirty) {
+                    input.value = this.attributes?.[key] || '';
+                    input.dataset.dirty = '';
+                }
+                if (changedPlayer) form.querySelector('[data-condition-status]').textContent = '';
+                input.dataset.playerId = String(this.selectedPlayerId);
+                input.disabled = !this.permissions.is_master;
+                form.classList.toggle('is-hidden', !this.permissions.is_master);
+                view.classList.toggle('is-hidden', this.permissions.is_master);
+                view.textContent = this.attributes?.[key] || empty[key];
+            });
+        }
+
         async saveNotes({ switchToView = false } = {}) {
             if (!this.selectedPlayerId || !this.lobbyId || !this.notesInput) return;
-            if (!this.canEditNotes()) return;
+            if (!this.canEditNotes() || this.notesSaving) return;
+            const playerId = this.selectedPlayerId;
+            const value = this.notesInput.value;
+            this.notesSaving = true;
+            this.notesInput.readOnly = true;
+            this.notesSaveButton.disabled = true;
             if (this.notesSaveTimer) {
                 clearTimeout(this.notesSaveTimer);
                 this.notesSaveTimer = null;
@@ -2774,15 +2836,16 @@
             this.setNotesStatus('saving');
             try {
                 const response = await fetch(
-                    `/api/lobby/${this.lobbyId}/character/${this.selectedPlayerId}/notes`,
+                    `/api/lobby/${this.lobbyId}/character/${playerId}/notes`,
                     {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            notes_text: this.notesInput.value,
+                            notes_text: value,
                         }),
                     },
                 );
+                if (this.selectedPlayerId !== playerId) return;
                 if (!response.ok) {
                     this.setNotesStatus('error');
                     return;
@@ -2790,7 +2853,7 @@
                 const data = await response.json().catch(() => ({}));
                 this.notesPayload = {
                     ...(this.notesPayload || {}),
-                    notes_text: this.notesInput.value,
+                    notes_text: value,
                     updated_at: data?.updated_at || this.notesPayload?.updated_at || null,
                 };
                 if (data?.updated_at) {
@@ -2805,7 +2868,11 @@
                 console.debug('[Notes] Save success', { lobbyId: this.lobbyId, userId: this.selectedPlayerId });
             } catch (error) {
                 console.debug('[Notes] Save failed', error);
-                this.setNotesStatus('error');
+                if (this.selectedPlayerId === playerId) this.setNotesStatus('error');
+            } finally {
+                this.notesSaving = false;
+                this.notesInput.readOnly = false;
+                this.notesSaveButton.disabled = !this.canEditNotes();
             }
         }
 
@@ -2979,14 +3046,6 @@
             } else if (this.characterRaceInput) {
                 payload.race = this.characterRaceInput.value.trim();
             }
-            if (overrides.mastery !== undefined) {
-                payload.mastery = overrides.mastery;
-            } else if (this.characterMasteryInput) {
-                const masteryValue = Number.parseInt(this.characterMasteryInput.value || '0', 10);
-                if (!Number.isNaN(masteryValue)) {
-                    payload.mastery = masteryValue;
-                }
-            }
             if (overrides.ki_current !== undefined) {
                 payload.ki_current = overrides.ki_current;
             } else if (this.kiCurrentInput) {
@@ -2997,7 +3056,6 @@
             }
             if (
                 payload.race === undefined
-                && payload.mastery === undefined
                 && payload.ki_current === undefined
             ) {
                 return;
