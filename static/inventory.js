@@ -480,6 +480,10 @@
                 });
             });
 
+            this.root.querySelector('[data-body-ac-save]')?.addEventListener('click', () => this.saveBodyArmor());
+            this.root.querySelectorAll('[data-body-ac-formula]').forEach(input => {
+                input.addEventListener('input', () => { input.dataset.dirty = 'true'; });
+            });
             this.root.querySelectorAll('[data-condition-form]').forEach((form) => {
                 form.addEventListener('submit', async (event) => {
                     event.preventDefault();
@@ -880,6 +884,7 @@
             this.updateClassUI(payload.user);
             this.updateAttributesUI();
             this.updateConditionsUI();
+            this.updateBodyArmorUI(payload.body_armor);
             if (this.loadedProfileId !== this.selectedPlayerId) {
                 this.loadedProfileId = this.selectedPlayerId;
                 this.loadFormulas();
@@ -2799,6 +2804,58 @@
             }
         }
 
+        updateBodyArmorUI(payload) {
+            if (!payload) return;
+            this.root.querySelectorAll('[data-body-ac]').forEach((node) => {
+                const value = payload.values?.[node.dataset.bodyAc];
+                node.textContent = value == null ? '—' : String(value);
+            });
+            const editor = this.root.querySelector('[data-body-ac-editor]');
+            if (!editor) return;
+            editor.hidden = !this.permissions.is_master;
+            editor.querySelectorAll('[data-body-ac-formula]').forEach((input) => {
+                const changedPlayer = input.dataset.playerId !== String(this.selectedPlayerId);
+                if (changedPlayer || !input.dataset.dirty) input.value = payload.formulas?.[input.dataset.bodyAcFormula] || '';
+                if (changedPlayer) {
+                    input.dataset.dirty = '';
+                    editor.querySelector('[data-body-ac-status]').textContent = '';
+                }
+                input.dataset.playerId = String(this.selectedPlayerId);
+                input.disabled = !this.permissions.is_master;
+            });
+        }
+
+        async saveBodyArmor() {
+            if (!this.permissions.is_master || this.savingBodyArmor) return;
+            const editor = this.root.querySelector('[data-body-ac-editor]');
+            const playerId = this.selectedPlayerId;
+            const inputs = Array.from(editor.querySelectorAll('[data-body-ac-formula]'));
+            const payload = Object.fromEntries(inputs.map(input => [input.dataset.bodyAcFormula, input.value]));
+            const status = editor.querySelector('[data-body-ac-status]');
+            const button = editor.querySelector('[data-body-ac-save]');
+            this.savingBodyArmor = true;
+            button.disabled = true;
+            status.textContent = 'Збереження…';
+            try {
+                const response = await fetch('/api/lobby/' + this.lobbyId + '/character/' + playerId + '/armor-class', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Не вдалося зберегти');
+                if (this.selectedPlayerId !== playerId) return;
+                inputs.forEach(input => {
+                    if (input.value === payload[input.dataset.bodyAcFormula]) input.dataset.dirty = '';
+                });
+                this.updateBodyArmorUI(data.body_armor);
+                status.textContent = 'Збережено';
+            } catch (error) {
+                if (this.selectedPlayerId === playerId) status.textContent = 'Помилка: ' + error.message;
+            } finally {
+                this.savingBodyArmor = false;
+                button.disabled = false;
+            }
+        }
+
         updateConditionsUI() {
             const empty = { debuffs: 'Немає активних дебафів.', diseases: 'Немає активних хвороб.' };
             this.root.querySelectorAll('[data-condition-form]').forEach((form) => {
@@ -3102,6 +3159,7 @@
             });
             if (response.ok) {
                 const data = await response.json().catch(() => ({}));
+                this.updateBodyArmorUI(data.body_armor);
                 if (data?.attributes) {
                     this.attributes = data.attributes;
                     this.updateAttributesUI();
@@ -3311,6 +3369,8 @@
             const max_durability_input = form.querySelector('input[id^="item_durability_"]');
             const typeSelect = form.querySelector('select[id^="item_type_"]');
             const ammoTypeInput = form.querySelector('input[id^="item_ammo_type_"]');
+            const bodyArmorAcInput = form.querySelector('input[id^="item_body_armor_ac_"]');
+            const bodyArmorTypeInput = form.querySelector('select[id^="item_body_armor_type_"]');
             const armorClassPartInput = form.querySelector('select[id^="item_armor_class_part_"]');
             const armorClassMinInput = form.querySelector('input[id^="item_armor_class_min_"]');
             const armorClassMaxInput = form.querySelector('input[id^="item_armor_class_max_"]');
@@ -3407,6 +3467,8 @@
                 payload.append('fast_w', isBelt && !Number.isNaN(fastWidth) ? fastWidth : 0);
                 payload.append('fast_h', isBelt && !Number.isNaN(fastHeight) ? fastHeight : 0);
                 payload.append('ammo_type', ammoType);
+                payload.append('armor_ac', bodyArmorAcInput?.value || '');
+                payload.append('armor_weight_class', bodyArmorTypeInput?.value || 'light');
                 payload.append('armor_class_part', armorClassPart);
                 payload.append('armor_class_min', Number.isNaN(armorClassMin) ? 0 : armorClassMin);
                 payload.append('armor_class_max', Number.isNaN(armorClassMax) ? 0 : armorClassMax);
@@ -3756,6 +3818,8 @@
             const fastWInput = form.querySelector('[data-template-fast-w]');
             const fastHInput = form.querySelector('[data-template-fast-h]');
             const ammoTypeInput = form.querySelector('[data-template-ammo-type]');
+            const bodyArmorAcInput = form.querySelector('[data-template-body-armor-ac]');
+            const bodyArmorTypeInput = form.querySelector('[data-template-body-armor-type]');
             const armorClassPartInput = form.querySelector('[data-template-armor-class-part]');
             const armorClassMinInput = form.querySelector('[data-template-armor-class-min]');
             const armorClassMaxInput = form.querySelector('[data-template-armor-class-max]');
@@ -3791,6 +3855,8 @@
                 if (fastWInput) fastWInput.value = `${template.fast_w || 0}`;
                 if (fastHInput) fastHInput.value = `${template.fast_h || 0}`;
                 if (ammoTypeInput) ammoTypeInput.value = template.ammo_type || '';
+                if (bodyArmorAcInput) bodyArmorAcInput.value = template.armor_class?.ac ?? '';
+                if (bodyArmorTypeInput) bodyArmorTypeInput.value = template.armor_class?.weight_class || 'light';
                 if (armorClassPartInput) armorClassPartInput.value = template.armor_class?.part || '';
                 if (armorClassMinInput) armorClassMinInput.value = `${template.armor_class?.min ?? 0}`;
                 if (armorClassMaxInput) armorClassMaxInput.value = `${template.armor_class?.max ?? 0}`;
@@ -3948,6 +4014,8 @@
                     fast_w: isBelt ? fastWValue : 0,
                     fast_h: isBelt ? fastHValue : 0,
                     ammo_type: ammoTypeInput?.value?.trim() || '',
+                    armor_ac: bodyArmorAcInput?.value || '',
+                    armor_weight_class: bodyArmorTypeInput?.value || 'light',
                     armor_class_part: armorClassPartInput?.value || '',
                     armor_class_min: parseNumber(armorClassMinInput?.value || '0', 0),
                     armor_class_max: parseNumber(armorClassMaxInput?.value || '0', 0),
