@@ -1215,7 +1215,6 @@
 
         isContainerAllowed(item, containerId) {
             if (!containerId) return false;
-            if (containerId === 'inv_main') return true;
             if (containerId === 'hands') return true;
             if (containerId.startsWith('bag:')) return this.containers.has(containerId);
             if (containerId.startsWith('fast:')) return this.containers.has(containerId);
@@ -1226,7 +1225,7 @@
 
         canSplitItem(item) {
             if (!item || !item.stackable || item.amount <= 1) return false;
-            if (item.container_id === 'inv_main' || item.container_id === 'hands') return true;
+            if (item.container_id === 'hands') return true;
             return Boolean(item.container_id && item.container_id.startsWith('bag:'));
         }
 

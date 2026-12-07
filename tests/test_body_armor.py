@@ -91,7 +91,7 @@ def test_equipment_and_attribute_changes_recalculate(world):
         result = m.build_body_armor_payload(player.id, world['lobby'], player)
         assert result['values']['head'] == 14
         assert 'formulas' not in result
-        instance.container_i = 'inv_main'
+        instance.container_i = 'hands'
         m.db.session.commit()
         assert m.build_body_armor_payload(player.id, world['lobby'], player)['values']['head'] == 14
         attributes.dexterity = 4
@@ -145,7 +145,7 @@ def test_inventory_move_and_attribute_api_recalculate_ac(world):
         definition = m.ItemDefinition(name='Heavy helmet', description='Test',
             item_type=m.ItemType(name='head'), armor_ac=18, armor_weight_class='heavy')
         instance = m.ItemInstance(owner_id=world['player'], lobby_id=world['lobby'],
-            definition=definition, container_i='inv_main', pos_x=1, pos_y=1)
+            definition=definition, container_i='hands', pos_x=1, pos_y=1)
         m.db.session.add(instance)
         m.db.session.commit()
         iid, version = instance.id, instance.version

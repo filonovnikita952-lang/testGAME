@@ -1134,7 +1134,7 @@
                                     <section class="lobby-inventory__inventory">
                                             <div class="inventory-grid-panel panel-main dra-card">
                                                 <div class="panel-header">
-                                                    <span class="panel-title">Inventory</span>
+                                                    <span class="panel-title">Сховища</span>
                                                     <div class="panel-header__actions panel-header__actions--inventory">
                                                     <div class="inventory-weight inventory-weight--header" data-weight-bar>
                                                             <span class="inventory-weight__label">Перегруз</span>
@@ -1143,15 +1143,11 @@
                                                             </div>
                                                             <span class="inventory-weight__values" data-weight-values>0 / 0</span>
                                                         </div>
-                                                    {% if is_master_user %}
-                                                        <button class="button ghost shop-button" type="button" data-shop-start data-container-id="inv_main" title="Open Shop">🛒</button>
-                                                    {% endif %}
                                                 </div>
                                             </div>
                                             <label class="inventory-item-picker">Оберіть предмет для деталей та дій
                                                 <select data-touch-item-picker aria-label="Предмет інвентаря"><option value="">Оберіть предмет</option></select>
                                             </label>
-                                            <div class="tetris-grid" data-container-id="inv_main" aria-label="Рюкзак"></div>
                                             <a class="button ghost" href="#item-detail-body-{{ membership.lobby.id }}">Деталі та переміщення предмета ↓</a>
                                         </div>
                                         <div class="inventory-subgrids">
@@ -1426,6 +1422,7 @@
     window.LOBBY_INVENTORIES = {{ inventory_payloads | tojson }};
     window.LOBBY_TRANSFER_PLAYERS = {{ transfer_players | tojson }};
 </script>
-<script src="{{ url_for('static', filename='inventory.js', v='armor-20261201') }}" defer></script>
-<script src="{{ url_for('static', filename='lobby.js') }}" defer></script>
+<script src="{{ url_for('static', filename='inventory.js', v='hands-20261207') }}" defer></script>
+<script src="{{ url_for('static', filename='skill_check_rules.js', v='20261207') }}" defer></script>
+<script src="{{ url_for('static', filename='lobby.js', v='skill-check-20261207') }}" defer></script>
 {% endblock %}

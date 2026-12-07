@@ -322,6 +322,10 @@
             this.lastFrameAt = 0;
             this.attemptCooldownMs = 180;
             this.lastAttemptAt = 0;
+            this.zoneState = null;
+            this.zoneKey = null;
+            this.hitPending = false;
+            this.finishedCheckId = null;
             if (!this.overlay) {
                 this.menu = null;
                 return;
@@ -370,12 +374,25 @@
         }
 
         renderStatus(check) {
+            if (check && check.id === this.finishedCheckId) return;
+            if (check && this.current && check.id === this.current.id) {
+                const progress = Number(check.successes || 0) + Number(check.failures || 0);
+                const currentProgress = Number(this.current.successes || 0) + Number(this.current.failures || 0);
+                if (progress < currentProgress || (check.status === 'pending' && this.current.status === 'active')) return;
+            }
             const isMine = Boolean(check && Number(check.target_user_id) === Number(window.CURRENT_USER_ID));
             if (!isMine) {
                 this.stopRun();
                 this.hideOverlay();
                 this.current = null;
                 return;
+            }
+            if (check.id !== this.current?.id) {
+                this.stopRun();
+                this.phase = 0;
+                this.position = 50;
+                this.zoneKey = null;
+                this.zoneState = null;
             }
             this.current = check;
             this.openOverlay();
@@ -392,7 +409,7 @@
                 this.pendingPanel?.classList.add('is-hidden');
                 this.activePanel?.classList.remove('is-hidden');
                 this.renderTimer(check.expires_at);
-                this.renderSuccessZone(check.difficulty);
+                this.renderSuccessZone(check);
                 this.startRun(check.difficulty);
                 return;
             }
@@ -433,21 +450,27 @@
                 this.timerDisplay.textContent = `${SKILL_CHECK_TIME_LIMIT}`;
                 return;
             }
-            const ms = new Date(isoDeadline).getTime() - Date.now();
+            // Server deadlines are UTC; naive ISO strings must not use browser-local time.
+            const deadline = /(?:Z|[+-]\d{2}:\d{2})$/i.test(isoDeadline) ? isoDeadline : isoDeadline + 'Z';
+            const ms = new Date(deadline).getTime() - Date.now();
             const sec = Math.max(0, Math.ceil(ms / 1000));
             this.timerDisplay.textContent = `${sec}`;
         }
 
-        renderSuccessZone(difficulty) {
+        renderSuccessZone(check) {
             if (!this.successZone) return;
-            const normalized = Math.min(30, Math.max(5, Number(difficulty) || 10));
-            const width = 26 - (normalized - 5) * 0.72;
-            this.successZone.style.width = `${Math.max(8, Math.min(26, width)).toFixed(1)}%`;
+            const key = String(check.id) + ':' + Number(check.successes || 0);
+            if (key !== this.zoneKey) {
+                this.zoneState = window.SkillCheckRules.zone(check.difficulty, check.successes, this.zoneState?.left ?? null);
+                this.zoneKey = key;
+            }
+            this.successZone.style.width = this.zoneState.width + '%';
+            this.successZone.style.left = this.zoneState.left + '%';
         }
 
         startRun(difficulty) {
+            this.baseSpeed = window.SkillCheckRules.speed(difficulty, this.current?.successes);
             if (this.rafId) return;
-            this.baseSpeed = 1 + (Math.min(30, Math.max(5, Number(difficulty) || 10)) - 5) / 22;
             this.lastFrameAt = performance.now();
             const tick = (ts) => {
                 if (!this.current || this.current.status !== 'active') {
@@ -491,23 +514,27 @@
         }
 
         async sendHit() {
-            if (!this.current || this.current.status !== 'active') return;
+            if (!this.current || this.current.status !== 'active' || this.hitPending) return;
             const now = performance.now();
             if (now - this.lastAttemptAt < this.attemptCooldownMs) return;
             this.lastAttemptAt = now;
-            const zoneWidth = parseFloat(this.successZone?.style.width || '0') || 0;
-            const hit = this.position <= zoneWidth;
+            if (!this.zoneState) return;
+            const hit = window.SkillCheckRules.isHit(this.position, this.zoneState);
+            const checkId = this.current.id;
+            this.hitPending = true;
             try {
                 const response = await fetch(`/api/lobby/${this.lobbyId}/skill-check/result`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ hit }),
                 });
+                if (this.current?.id !== checkId) return;
                 if (!response.ok) {
                     await this.refreshStatus();
                     return;
                 }
                 const data = await response.json().catch(() => ({}));
+                if (data?.status === 'completed') this.finishedCheckId = checkId;
                 if (data?.check) {
                     this.renderStatus(data.check);
                     return;
@@ -515,6 +542,8 @@
                 await this.refreshStatus();
             } catch (error) {
                 console.debug('Skill check hit failed', error);
+            } finally {
+                this.hitPending = false;
             }
         }
 
