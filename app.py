@@ -34,6 +34,7 @@ from werkzeug.utils import secure_filename
 from PIL import Image, UnidentifiedImageError
 from database_options import engine_options
 import warnings
+from retired_inventory import purge_retired_main_inventory
 from armor_rules import BODY_PARTS, ARMOR_CLASSES, ARMOR_VARIABLES, DEFAULT_ARMOR_FORMULA, body_armor_contexts
 
 DEFAULT_DB_DIR = os.environ.get('DRA_DATA_DIR', os.path.join(os.path.dirname(__file__), 'instance'))
@@ -87,8 +88,6 @@ GENERIC_TEXT_MAX_LENGTH = 9999
 GENERIC_NUMERIC_MAX = 9999
 RULE_CARD_STYLES = {'terminal', 'parchment', 'stone'}
 MAX_AVATAR_SIZE_BYTES = 2 * 1024 * 1024
-MAIN_GRID_WIDTH = 5
-MAIN_GRID_HEIGHT = 3
 BACKPACK_GRID_WIDTH = 8
 BACKPACK_GRID_HEIGHT = 6
 HANDS_GRID_WIDTH = 5
@@ -255,7 +254,6 @@ SPECIAL_GRIDS = {
     'slot_weapon_main': (5, 2),
 }
 CONTAINER_LABELS = {
-    'inv_main': 'Main Inventory',
     'hands': 'Hands',
     'equip_head': 'Head',
     'equip_shirt': 'Shirt',
@@ -484,7 +482,7 @@ class ItemInstance(db.Model):
     lobby_id = db.Column(db.Integer, db.ForeignKey('lobby.id'), nullable=True)
     owner_id = db.Column(db.Integer, db.ForeignKey('userid.id'), nullable=False)
     template_id = db.Column('definition_id', db.Integer, db.ForeignKey('item_definition.id'), nullable=False)
-    container_i = db.Column('container_id', db.String(40), nullable=False, default='inv_main')
+    container_i = db.Column('container_id', db.String(40), nullable=False, default='hands')
     pos_x = db.Column(db.Integer, nullable=True)
     pos_y = db.Column(db.Integer, nullable=True)
     rotated = db.Column(db.Integer, nullable=False, default=0)
@@ -1148,6 +1146,9 @@ def initialize_database():
     _ensure_character_stats_columns()
     _ensure_character_attributes_columns()
     _ensure_rule_schema()
+    removed = purge_retired_main_inventory(db, ItemInstance)
+    if removed:
+        app.logger.warning('Removed %s items from retired base inventory (including owned contents)', removed)
     ensure_attribute_formula()
 
 
@@ -3041,8 +3042,6 @@ def get_bag_instance(owner_id: int, bag_id: int) -> Optional[ItemInstance]:
 
 
 def container_size(container_id: str) -> Optional[tuple[int, int]]:
-    if container_id == 'inv_main':
-        return MAIN_GRID_WIDTH, MAIN_GRID_HEIGHT
     if container_id == 'hands':
         return HANDS_GRID_WIDTH, HANDS_GRID_HEIGHT
     if container_id.startswith('fast:'):
@@ -3080,13 +3079,6 @@ def container_label(container_id: str) -> str:
 
 
 def shop_container_definition(owner_id: int, container_id: str) -> Optional[dict]:
-    if container_id == 'inv_main':
-        return {
-            'id': container_id,
-            'label': container_label(container_id),
-            'w': MAIN_GRID_WIDTH,
-            'h': MAIN_GRID_HEIGHT,
-        }
     if container_id == 'hands':
         return {
             'id': container_id,
@@ -3225,11 +3217,11 @@ def build_inventory_payload(
     instances = ItemInstance.query.options(joinedload(ItemInstance.definition).joinedload(ItemDefinition.item_type)).filter_by(owner_id=user.id).all()
     dirty_instances = False
     for instance in instances:
-        container_id = instance.container_i or 'inv_main'
+        container_id = instance.container_i or 'hands'
         pos_x = instance.pos_x
         pos_y = instance.pos_y
         rotation = normalize_rotation_value(instance.rotated)
-        target_container = container_id if container_size(container_id) else 'inv_main'
+        target_container = container_id if container_size(container_id) else None
         needs_reposition = False
         if pos_x is None or pos_y is None:
             needs_reposition = True
@@ -3242,10 +3234,11 @@ def build_inventory_payload(
             if not valid:
                 needs_reposition = True
         if needs_reposition:
-            auto_pos = auto_place_item(instance, target_container, prefer_rotation=rotation)
-            if not auto_pos and target_container != 'inv_main':
-                auto_pos = auto_place_item(instance, 'inv_main', prefer_rotation=rotation)
-                target_container = 'inv_main'
+            placement = find_preferred_placement(instance, user.id, prefer_container=target_container)
+            auto_pos = None
+            if placement:
+                target_container, x, y, rotation = placement
+                auto_pos = (x, y, rotation)
             if auto_pos:
                 instance.container_i = target_container
                 instance.pos_x, instance.pos_y, instance.rotated = auto_pos
@@ -3260,12 +3253,6 @@ def build_inventory_payload(
     if dirty_instances:
         db.session.commit()
     containers = [
-        {
-            'id': 'inv_main',
-            'label': container_label('inv_main'),
-            'w': MAIN_GRID_WIDTH,
-            'h': MAIN_GRID_HEIGHT,
-        },
         {
             'id': 'hands',
             'label': container_label('hands'),
@@ -3443,8 +3430,6 @@ def is_container_allowed(
     container_id: str,
     owner_id: int,
 ) -> tuple[bool, str]:
-    if container_id == 'inv_main':
-        return True, ''
     if container_id == 'hands':
         return True, ''
     if container_id.startswith('fast:'):
@@ -5293,21 +5278,17 @@ def preferred_container_ids(owner_id: int) -> list[str]:
             containers.append(container_id)
             seen.add(container_id)
 
-    for container_id in ('inv_main', 'hands'):
-        if container_id not in seen:
-            containers.append(container_id)
-            seen.add(container_id)
-
-    for container_id in list(EQUIPMENT_GRIDS.keys()) + list(SPECIAL_GRIDS.keys()):
-        if container_id not in seen:
-            containers.append(container_id)
-            seen.add(container_id)
-
     for fast_instance in fast_instances:
         container_id = f'fast:{fast_instance.id}'
         if container_id not in seen:
             containers.append(container_id)
             seen.add(container_id)
+    for container_id in list(EQUIPMENT_GRIDS.keys()) + list(SPECIAL_GRIDS.keys()):
+        if container_id not in seen:
+            containers.append(container_id)
+            seen.add(container_id)
+
+    containers.append('hands')
     return containers
 
 
@@ -5351,7 +5332,7 @@ def repack_instances_for_definition(definition: ItemDefinition) -> list[int]:
         return []
     invalid_instances: list[ItemInstance] = []
     for instance in instances:
-        container_id = instance.container_i or 'inv_main'
+        container_id = instance.container_i or 'hands'
         rotation = normalize_rotation_value(instance.rotated)
         if not container_size(container_id):
             invalid_instances.append(instance)
@@ -5387,7 +5368,6 @@ def repack_instances_for_definition(definition: ItemDefinition) -> list[int]:
             instance.pos_y = pos_y
             instance.rotated = rotation
         else:
-            instance.container_i = 'inv_main'
             instance.pos_x = None
             instance.pos_y = None
             unplaced_ids.append(instance.id)
@@ -6663,19 +6643,19 @@ def drop_inventory_item():
     master_id = master_user_id(lobby_id)
     if not master_id:
         return jsonify({'ok': False, 'error': 'missing_master'}), 400
-    target_container = 'inv_main'
     temp_instance = PlacementPreview(
         owner_id=master_id,
         definition=instance.definition,
     )
-    auto_pos = auto_place_item(temp_instance, target_container, prefer_rotation=instance.rotated)
-    if not auto_pos:
+    placement = find_preferred_placement(temp_instance, master_id)
+    if not placement:
         if inventory_logger.handlers:
             inventory_logger.error('Drop failed: no space in master inventory for item %s', instance.id)
         return jsonify({'ok': False, 'error': 'no_space'}), 400
+    target_container, x, y, rotation_value = placement
     instance.owner_id = master_id
     instance.container_i = target_container
-    instance.pos_x, instance.pos_y, rotation_value = auto_pos
+    instance.pos_x, instance.pos_y = x, y
     instance.rotated = rotation_value
     instance.version += 1
     if lobby_id:
@@ -6751,26 +6731,27 @@ def transfer_inventory_item():
         owner_id=recipient_id,
         definition=instance.definition,
     )
-    target_pos = auto_place_item(temp_instance, 'inv_main', prefer_rotation=instance.rotated)
-    if not target_pos:
+    placement = find_preferred_placement(temp_instance, recipient_id)
+    if not placement:
         log_debug('Transfer failed: no space for recipient %s', recipient_id)
         return jsonify({'error': 'no_space'}), 400
 
+    target_container, x, y, rotation_value = placement
     item_name = item_display_name(instance)
     if amount == instance.amount:
         instance.owner_id = recipient_id
-        instance.container_i = 'inv_main'
-        instance.pos_x, instance.pos_y, rotation_value = target_pos
+        instance.container_i = target_container
+        instance.pos_x, instance.pos_y = x, y
         instance.rotated = rotation_value
     else:
         instance.amount = normalize_stack_amount(instance.definition, instance.amount - amount)
         new_instance = ItemInstance(
             owner_id=recipient_id,
             template_id=instance.template_id,
-            container_i='inv_main',
-            pos_x=target_pos[0],
-            pos_y=target_pos[1],
-            rotated=target_pos[2],
+            container_i=target_container,
+            pos_x=x,
+            pos_y=y,
+            rotated=rotation_value,
             str_current=instance.str_current,
             amount=amount,
             custom_name=instance.custom_name,
@@ -7157,6 +7138,9 @@ def update_item_template():
         )
 
     unplaced_ids = repack_instances_for_definition(definition)
+    if unplaced_ids:
+        db.session.rollback()
+        return jsonify({'error': 'no_space', 'unplaced': unplaced_ids}), 400
     try:
         db.session.commit()
     except SQLAlchemyError as exc:

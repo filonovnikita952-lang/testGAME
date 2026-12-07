@@ -24,7 +24,7 @@ with m.app.app_context():
         bag = m.ItemDefinition(name='Мандрівний рюкзак', description='Додаткова сумка', type_id=bagtype.id, w=2, h=2, bag_width=8, bag_height=6, is_cloth=True, weight=1)
         m.db.session.add_all([item, bag]); m.db.session.flush()
         for user in [master, player]:
-            m.db.session.add_all([m.ItemInstance(owner_id=user.id, lobby_id=lobby.id, template_id=item.id, container_i='inv_main',pos_x=1,pos_y=1),m.ItemInstance(owner_id=user.id,lobby_id=lobby.id,template_id=bag.id,container_i='equip_back',pos_x=1,pos_y=1)])
+            m.db.session.add_all([m.ItemInstance(owner_id=user.id, lobby_id=lobby.id, template_id=item.id, container_i='hands',pos_x=1,pos_y=1),m.ItemInstance(owner_id=user.id,lobby_id=lobby.id,template_id=bag.id,container_i='equip_back',pos_x=1,pos_y=1)])
         for i, title in enumerate(['Загальні правила', 'Бій та спорядження з довгою назвою', 'Порожня категорія']):
             cat=m.RuleCategory(name=title,sort_order=i+1);m.db.session.add(cat);m.db.session.flush()
             if i<2:
