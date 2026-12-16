@@ -171,3 +171,21 @@ body { min-height: 100vh; }
 .body-ac-editor[hidden] { display: none; }
 .body-ac-formula { display: grid; gap: 6px; min-width: 0; }
 .body-ac-formula input { width: 100%; min-width: 0; box-sizing: border-box; }
+
+.armor-coverage { display: flex; flex-wrap: wrap; gap: 10px 16px; min-width: 0; border: 1px solid var(--border); border-radius: 10px; }
+.armor-coverage label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.armor-coverage input { width: auto; }
+[data-character-race-input] { max-width: 100%; min-width: 0; }
+
+.rules-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; white-space: normal; margin-block: 12px; }
+.rules-table { border-collapse: collapse; width: 100%; min-width: 240px; }
+.rules-table th, .rules-table td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.rules-table th { background: rgba(128,128,128,.12); }
+.rules-table-editor { display: block; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
+.rules-table-editor summary { cursor: pointer; min-height: 44px; }
+.rules-table-controls { display: flex; flex-wrap: wrap; gap: 10px; margin-block: 10px; }
+.rules-table-controls input { width: 75px; }
+.rules-table-editor table { border-collapse: collapse; }
+.rules-table-editor td { padding: 3px; }
+.rules-table-editor td input { width: 140px; min-height: 44px; }
+.rules-table-editor button { min-height: 44px; }

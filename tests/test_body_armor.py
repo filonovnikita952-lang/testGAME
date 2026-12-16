@@ -19,7 +19,7 @@ def values(items, dex=2, mastery=1):
 
 @pytest.mark.parametrize('dex', [-3, 0, 4])
 def test_unarmored(dex):
-    assert set(values([], dex=dex).values()) == {10 + dex}
+    assert set(values([], dex=dex).values()) == {8 + dex}
 
 
 @pytest.mark.parametrize('weight,dex,mastery,expected', [
@@ -29,10 +29,10 @@ def test_unarmored(dex):
 def test_weight_class(weight, dex, mastery, expected):
     result = values([item('equip_head', 12, weight)], dex, mastery)
     assert result['head'] == expected
-    assert result['torso'] == 10 + dex
+    assert result['torso'] == 8 + dex
 
 
-@pytest.mark.parametrize('slot,parts', [('equip_head', {'head'}), ('equip_armor', {'torso'}),
+@pytest.mark.parametrize('slot,parts', [('equip_head', {'head'}), ('equip_armor', {'torso', 'belly'}),
     ('equip_shirt', {'left_arm', 'right_arm'}),
     ('equip_pants', {'left_leg', 'right_leg'}), ('equip_boots', {'left_leg', 'right_leg'})])
 def test_slot_coverage_and_unrelated_body_parts(slot, parts):
@@ -44,13 +44,13 @@ def test_highest_effective_armor_and_shield_bonus():
     result = values([item('equip_pants', 15, 'heavy'), item('equip_boots', 13, 'light'),
                      item('equip_shield', 2), item('equip_shield', 3)], dex=4)
     assert result['left_leg'] == result['right_leg'] == 20  # 13 + 4 + 3
-    assert result['head'] == result['torso'] == 17
+    assert result['head'] == result['torso'] == 15
 
 
 def test_inventory_items_and_legacy_values_do_not_supply_ac():
     result = values([item('inv_main', 100), item('hands', 200),
                      item('equip_head', armor_class_min=99, armor_class_max=100)])
-    assert set(result.values()) == {12}
+    assert set(result.values()) == {10}
 
 
 def test_formula_permissions_and_atomic_validation(world):
@@ -71,8 +71,8 @@ def test_formula_permissions_and_atomic_validation(world):
             assert client.get(endpoint).json['values']['head'] == 17
         assert client.get(endpoint).json['formulas']['torso'] == '18'
     assert player.get(endpoint).json == {'values': {'head': 17, 'torso': 18,
-        'left_arm': 9, 'right_arm': 9, 'left_leg': 9, 'right_leg': 9}}
-    assert client_as(world['master']).post(endpoint, json={'head': ''}).json['body_armor']['values']['head'] == 9
+        'belly': 7, 'left_arm': 7, 'right_arm': 7, 'left_leg': 7, 'right_leg': 7}}
+    assert client_as(world['master']).post(endpoint, json={'head': ''}).json['body_armor']['values']['head'] == 7
     assert client_as(world['outsider']).get(endpoint).status_code == 403
 
 
@@ -93,10 +93,10 @@ def test_equipment_and_attribute_changes_recalculate(world):
         assert 'formulas' not in result
         instance.container_i = 'hands'
         m.db.session.commit()
-        assert m.build_body_armor_payload(player.id, world['lobby'], player)['values']['head'] == 14
+        assert m.build_body_armor_payload(player.id, world['lobby'], player)['values']['head'] == 12
         attributes.dexterity = 4
         m.db.session.commit()
-        assert m.build_body_armor_payload(player.id, world['lobby'], player)['values']['head'] == 9
+        assert m.build_body_armor_payload(player.id, world['lobby'], player)['values']['head'] == 7
         assert definition.armor_class_min == 90 and definition.armor_class_max == 99
 
 
@@ -153,7 +153,7 @@ def test_inventory_move_and_attribute_api_recalculate_ac(world):
     endpoint = f"/api/lobby/{world['lobby']}/inventory/{world['player']}"
     initial = player.get(endpoint)
     assert initial.status_code == 200
-    assert initial.json['body_armor'] == {'values': dict.fromkeys(BODY_PARTS, 9)}
+    assert initial.json['body_armor'] == {'values': dict.fromkeys(BODY_PARTS, 7)}
     moved = player.post('/api/inventory/move', json={'item_id': iid, 'version': version,
         'container_id': 'equip_head', 'pos_x': 1, 'pos_y': 1, 'rotated': 0})
     assert moved.status_code == 200, moved.json
@@ -162,7 +162,7 @@ def test_inventory_move_and_attribute_api_recalculate_ac(world):
         'lobby_id': world['lobby'], 'user_id': world['player'], 'dex': 49})
     assert changed.status_code == 200
     assert changed.json['body_armor']['values']['head'] == 18
-    assert changed.json['body_armor']['values']['left_arm'] == 14
+    assert changed.json['body_armor']['values']['left_arm'] == 12
     assert 'formulas' in changed.json['body_armor']
     assert 'formulas' not in player.get(endpoint).json['body_armor']
 
@@ -173,7 +173,7 @@ def test_invalid_legacy_custom_formula_falls_back_without_leaking(world):
         m.db.session.commit()
     endpoint = f"/api/lobby/{world['lobby']}/character/{world['player']}/armor-class"
     result = client_as(world['player']).get(endpoint)
-    assert result.json['values']['head'] == 9
+    assert result.json['values']['head'] == 7
     assert set(result.json) == {'values'}
     result = client_as(world['master']).get(endpoint)
     assert 'head' in result.json['errors']

@@ -495,8 +495,9 @@
                 editGrid.children[1].appendChild(styleSelect);
                 body.appendChild(editGrid);
                 body.appendChild(bodyInput);
+                window.RuleTables.attachEditor(bodyInput);
             } else {
-                body.innerHTML = formatRulesText(card.body, state.highlightTokens, highlightEnabled);
+                body.innerHTML = window.RuleTables.render(card.body, text => formatRulesText(text, state.highlightTokens, highlightEnabled));
             }
             cardEl.appendChild(body);
             cardsEl.appendChild(cardEl);
@@ -930,6 +931,8 @@
             }
         });
     }
+
+    if (cardForm) window.RuleTables.attachEditor(cardForm.querySelector('textarea[name="body"]'));
 
     if (cardAddButton && cardForm && cardCancel) {
         cardAddButton.addEventListener('click', () => {

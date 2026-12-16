@@ -1,21 +1,22 @@
 """Body armor inputs, independent of the legacy minN/maxN item mechanic."""
 
 BODY_PARTS = {
-    'head': 'Голова', 'torso': 'Торс і живіт',
+    'head': 'Голова', 'torso': 'Торс', 'belly': 'Живіт',
     'left_arm': 'Ліва рука', 'right_arm': 'Права рука',
     'left_leg': 'Ліва нога', 'right_leg': 'Права нога',
 }
 SLOT_COVERAGE = {
-    'equip_head': ('head',), 'equip_armor': ('torso',),
+    'equip_head': ('head',), 'equip_armor': ('torso', 'belly'),
     'equip_shirt': ('left_arm', 'right_arm'),
     'equip_pants': ('left_leg', 'right_leg'),
     'equip_boots': ('left_leg', 'right_leg'),
 }
 ARMOR_CLASSES = {'light', 'medium', 'heavy'}
-DEFAULT_ARMOR_FORMULA = (
+LEGACY_ARMOR_FORMULA = (
     'Unarmored * (10 + DexMod) + (1 - Unarmored) * '
     '(Armor + LightArmor * DexMod + MediumArmor * min(DexMod, Mastery)) + ShieldBonus'
 )
+DEFAULT_ARMOR_FORMULA = LEGACY_ARMOR_FORMULA.replace('10 + DexMod', '8 + DexMod')
 ARMOR_VARIABLES = {'Armor', 'DexMod', 'Mastery', 'ShieldBonus', 'Unarmored',
                    'LightArmor', 'MediumArmor', 'HeavyArmor'}
 
@@ -32,7 +33,9 @@ def body_armor_contexts(instances, dex_modifier, mastery):
         if instance.container_i == 'equip_shield':
             shield = max(shield, base)
             continue
-        coverage = SLOT_COVERAGE.get(instance.container_i, ())
+        if instance.container_i not in SLOT_COVERAGE:
+            continue
+        coverage = definition_coverage(definition, instance.container_i)
         weight_class = definition.armor_weight_class or 'light'
         if weight_class not in ARMOR_CLASSES:
             continue
@@ -51,3 +54,16 @@ def body_armor_contexts(instances, dex_modifier, mastery):
             'HeavyArmor': int(selected is not None and selected[2] == 'heavy'),
         }
     return contexts
+
+
+def definition_coverage(definition, slot=None):
+    """None retains legacy coverage; an explicit empty list means no protection."""
+    import json
+    raw = getattr(definition, 'armor_coverage', None)
+    if raw is None:
+        return list(SLOT_COVERAGE.get(slot, ())) if slot else None
+    try:
+        parsed = json.loads(raw)
+    except (ValueError, TypeError):
+        return []
+    return [part for part in parsed if isinstance(part, str) and part in BODY_PARTS] if isinstance(parsed, list) else []

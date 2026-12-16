@@ -371,32 +371,9 @@
                     this.updateCharacterClass();
                 });
             }
-            if (this.characterRaceInput) {
-                this.characterRaceInput.addEventListener('change', () => {
-                    if (!this.canEditProfile()) return;
-                    this.saveCharacterProfile();
-                });
-                this.characterRaceInput.addEventListener('keydown', (event) => {
-                    if (event.key === 'Enter') {
-                        event.preventDefault();
-                        this.finishRaceEdit(true);
-                    }
-                    if (event.key === 'Escape') {
-                        event.preventDefault();
-                        this.finishRaceEdit(false);
-                    }
-                });
-                this.characterRaceInput.addEventListener('blur', () => {
-                    if (!this.characterRaceWrap?.classList.contains('is-editing')) return;
-                    this.finishRaceEdit(true);
-                });
-            }
-            if (this.characterRaceEditButton) {
-                this.characterRaceEditButton.addEventListener('click', () => {
-                    if (!this.canEditProfile()) return;
-                    this.startRaceEdit();
-                });
-            }
+            this.characterRaceInput?.addEventListener('change', () => {
+                if (this.canEditProfile()) this.saveCharacterProfile({race: this.characterRaceInput.value});
+            });
             if (this.kiCurrentInput) {
                 this.kiCurrentInput.addEventListener('change', () => {
                     if (!this.canEditProfile()) return;
@@ -2484,35 +2461,6 @@
             }
         }
 
-        startRaceEdit() {
-            if (!this.characterRaceWrap || !this.characterRaceInput) return;
-            if (!this.canEditProfile()) return;
-            this.raceValueBeforeEdit = this.characterRaceInput.value;
-            this.characterRaceWrap.classList.add('is-editing');
-            requestAnimationFrame(() => {
-                this.characterRaceInput.focus();
-                this.characterRaceInput.select();
-            });
-        }
-
-        finishRaceEdit(shouldSave) {
-            if (!this.characterRaceWrap || !this.characterRaceInput) return;
-            const trimmed = this.characterRaceInput.value.trim().slice(0, 20);
-            if (!shouldSave) {
-                this.characterRaceInput.value = this.raceValueBeforeEdit;
-                this.characterRaceWrap.classList.remove('is-editing');
-                return;
-            }
-            this.characterRaceInput.value = trimmed;
-            if (this.characterRaceText) {
-                this.characterRaceText.textContent = trimmed || '—';
-            }
-            this.characterRaceWrap.classList.remove('is-editing');
-            if (this.canEditProfile()) {
-                this.saveCharacterProfile({ race: trimmed });
-            }
-        }
-
         adjustKiCurrent(delta) {
             if (!this.stats) return;
             const minValue = 0;
@@ -2681,7 +2629,7 @@
                 this.characterRaceText.textContent = race || '—';
             }
             if (this.characterRaceInput) {
-                this.characterRaceInput.value = race.slice(0, 20);
+                this.characterRaceInput.value = race;
             }
             if (this.characterMasteryInput) {
                 this.characterMasteryInput.textContent = `${mastery}`;
@@ -3016,7 +2964,7 @@
             }
             if (!this.weightFill || !this.weightValues) return;
             const comfort = Number(weight.capacity) || 0;
-            const maxWeight = comfort * 3;
+            const maxWeight = Number(weight.maximum ?? comfort * 3);
             const currentValue = Number(weight.current) || 0;
             const pctMax = maxWeight > 0 ? (currentValue / maxWeight) * 100 : 0;
             const pctComfort = comfort > 0 ? (currentValue / comfort) * 100 : 0;
@@ -3097,7 +3045,7 @@
             const payload = {};
             if (overrides.race !== undefined) {
                 payload.race = overrides.race;
-            } else if (this.characterRaceInput) {
+            } else if (this.characterRaceInput?.value) {
                 payload.race = this.characterRaceInput.value.trim();
             }
             if (overrides.ki_current !== undefined) {
@@ -3124,6 +3072,7 @@
             );
             if (response.ok) {
                 const data = await response.json().catch(() => ({}));
+                if (data.weight) this.updateWeightDisplay(data.weight);
                 if (data?.attributes) {
                     this.attributes = data.attributes;
                     this.updateAttributesUI();
@@ -3159,6 +3108,7 @@
             if (response.ok) {
                 const data = await response.json().catch(() => ({}));
                 this.updateBodyArmorUI(data.body_armor);
+                if (data.weight) this.updateWeightDisplay(data.weight);
                 if (data?.attributes) {
                     this.attributes = data.attributes;
                     this.updateAttributesUI();
@@ -3466,6 +3416,7 @@
                 payload.append('fast_w', isBelt && !Number.isNaN(fastWidth) ? fastWidth : 0);
                 payload.append('fast_h', isBelt && !Number.isNaN(fastHeight) ? fastHeight : 0);
                 payload.append('ammo_type', ammoType);
+                payload.append('armor_coverage', JSON.stringify(Array.from(form.querySelectorAll('[data-armor-coverage] input:checked'), input => input.value)));
                 payload.append('armor_ac', bodyArmorAcInput?.value || '');
                 payload.append('armor_weight_class', bodyArmorTypeInput?.value || 'light');
                 payload.append('armor_class_part', armorClassPart);
@@ -3854,6 +3805,10 @@
                 if (fastWInput) fastWInput.value = `${template.fast_w || 0}`;
                 if (fastHInput) fastHInput.value = `${template.fast_h || 0}`;
                 if (ammoTypeInput) ammoTypeInput.value = template.ammo_type || '';
+                const coverage = template.armor_class?.coverage;
+                const legacy = {head:['head'],armor:['torso','belly'],shirt:['left_arm','right_arm'],pants:['left_leg','right_leg'],boots:['left_leg','right_leg']};
+                const selected = coverage ?? legacy[template.type] ?? [];
+                form.querySelectorAll('[data-armor-coverage] input').forEach(input => {input.checked = selected.includes(input.value);});
                 if (bodyArmorAcInput) bodyArmorAcInput.value = template.armor_class?.ac ?? '';
                 if (bodyArmorTypeInput) bodyArmorTypeInput.value = template.armor_class?.weight_class || 'light';
                 if (armorClassPartInput) armorClassPartInput.value = template.armor_class?.part || '';
@@ -4013,6 +3968,7 @@
                     fast_w: isBelt ? fastWValue : 0,
                     fast_h: isBelt ? fastHValue : 0,
                     ammo_type: ammoTypeInput?.value?.trim() || '',
+                    armor_coverage: Array.from(form.querySelectorAll('[data-armor-coverage] input:checked'), input => input.value),
                     armor_ac: bodyArmorAcInput?.value || '',
                     armor_weight_class: bodyArmorTypeInput?.value || 'light',
                     armor_class_part: armorClassPartInput?.value || '',

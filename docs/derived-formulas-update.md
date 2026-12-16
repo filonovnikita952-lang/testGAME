@@ -1,6 +1,6 @@
 # Movement and KI formula update
 
-- Movement speed: `9 + 1.5 * DEX modifier`, with speed zero when the
+- Movement speed: `racial base speed + 1.5 * DEX modifier` (9 m for a human), with speed zero when the
   modifier is -3 or lower. Half-point speeds are preserved.
 - Maximum KI: `(derived mastery + sqrt(base WIS)) * class KI multiplier`.
   Integer KI retains the existing rounding-down rule. A zero class multiplier
