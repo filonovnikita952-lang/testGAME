@@ -92,5 +92,6 @@
     window.RULES_DATA = {{ rules_payload | tojson }};
     window.RULES_IS_ADMIN = {{ 'true' if is_admin else 'false' }};
 </script>
-<script src="{{ url_for('static', filename='rules.js', v='mobile-20261113') }}" defer></script>
+<script src="{{ url_for('static', filename='rule_tables.js', v='20261216') }}" defer></script>
+<script src="{{ url_for('static', filename='rules.js', v='tables-20261216') }}" defer></script>
 {% endblock %}

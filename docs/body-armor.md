@@ -8,7 +8,9 @@ meaning and values. There are no new dependencies or background processes.
 ## Coverage and rules
 
 - Equipped Head protects the head.
-- Equipped Armor protects both torso and belly, which share one AC formula.
+- Existing Armor templates protect torso and belly by default. New/editable
+  templates explicitly select any of the seven body parts with checkboxes.
+  Torso and belly now have separate coverage and separate formulas.
 - Equipped Shirt protects both arms.
 - Equipped Pants and Boots protect both legs. Use the highest effective AC,
   never add these armor pieces together.
@@ -18,7 +20,7 @@ meaning and values. There are no new dependencies or background processes.
 - An item with no new AC value configured grants no armor under this mechanic.
   Existing minN/maxN values are never substituted into the new AC calculation.
 
-Without armor, AC is `10 + DexMod`. Light armor uses `Armor + DexMod`, medium
+Without armor, AC is `8 + DexMod`. Light armor uses `Armor + DexMod`, medium
 uses `Armor + min(DexMod, Mastery)`, and heavy uses `Armor`. Negative DEX
 modifiers apply to light/medium armor. The shield bonus is then added.
 Mastery remains derived from the six base attributes. When armor overlaps,
@@ -29,10 +31,11 @@ the piece with the highest result under these standard rules supplies the
 
 The existing restricted formula evaluator and CharacterFormula storage are
 reused. Formula keys `ac_head`, `ac_torso`, `ac_left_arm`, `ac_right_arm`,
-`ac_left_leg` and `ac_right_leg` are scoped to a character within a lobby.
-No separate torso/belly formulas can diverge.
+`ac_left_leg`, `ac_right_leg` and `ac_belly` are scoped to a character within a
+lobby. On upgrade, an existing shared torso override is copied once to belly.
+The two can then be edited independently.
 
-The Health → Formulas panel contains the six expressions. Site administrators
+The Health → Formulas panel contains the seven expressions. Site administrators
 and that lobby's masters can view and edit them. Players receive only numbers,
 including through the API. Default expressions use these numeric variables:
 

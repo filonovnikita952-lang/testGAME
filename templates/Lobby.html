@@ -253,22 +253,12 @@
                                                 </div>
                                                 <div>
                                                     <span class="lobby-info__label">RACE</span>
-                                                    <div class="race-control" data-character-race>
-                                                        <span class="race-control__text" data-character-race-text>—</span>
-                                                        <button
-                                                            class="race-control__edit"
-                                                            type="button"
-                                                            aria-label="Edit race"
-                                                            data-character-race-edit
-                                                        >✎</button>
-                                                        <input
-                                                            type="text"
-                                                            maxlength="20"
-                                                            data-character-race-input
-                                                            class="race-control__input"
-                                                            aria-label="Race"
-                                                        >
-                                                    </div>
+                                                    <select data-character-race-input aria-label="Раса персонажа">
+                                                        <option value="" disabled>Виберіть расу</option>
+                                                        {% for code, race in race_options.items() %}
+                                                        <option value="{{ code }}">{{ race.name }}</option>
+                                                        {% endfor %}
+                                                    </select>
                                                 </div>
                                                 <div>
                                                     <span class="lobby-info__label">Майст</span>
@@ -360,7 +350,7 @@
                                                     </li>
 
                                                     <li class="health-row" data-health-row="hp_belly">
-                                                        <span class="health-row__label"><strong class="body-ac" data-body-ac="torso" aria-label="Клас броні">—</strong> Живіт</span>
+                                                        <span class="health-row__label"><strong class="body-ac" data-body-ac="belly" aria-label="Клас броні">—</strong> Живіт</span>
                                                         <div class="health-row__bar">
                                                             <div class="health-bar">
                                                                 <span class="health-bar__fill" data-health-fill="hp_belly"></span>
@@ -512,7 +502,8 @@
                                                         <h4>КБ частин тіла</h4>
                                                         <p class="muted">Armor — КБ обраної броні; DexMod — мод. спритності; Mastery — майстерність; ShieldBonus — бонус щита. Unarmored, LightArmor, MediumArmor, HeavyArmor — 0 або 1. Порожня формула відновлює стандартну.</p>
 <label class="body-ac-formula">Голова<input type="text" maxlength="1000" data-body-ac-formula="head" aria-label="Формула КБ: Голова"></label>
-<label class="body-ac-formula">Торс і живіт<input type="text" maxlength="1000" data-body-ac-formula="torso" aria-label="Формула КБ: Торс і живіт"></label>
+<label class="body-ac-formula">Торс<input type="text" maxlength="1000" data-body-ac-formula="torso" aria-label="Формула КБ: Торс"></label>
+<label class="body-ac-formula">Живіт<input type="text" maxlength="1000" data-body-ac-formula="belly" aria-label="Формула КБ: Живіт"></label>
 <label class="body-ac-formula">Ліва рука<input type="text" maxlength="1000" data-body-ac-formula="left_arm" aria-label="Формула КБ: Ліва рука"></label>
 <label class="body-ac-formula">Права рука<input type="text" maxlength="1000" data-body-ac-formula="right_arm" aria-label="Формула КБ: Права рука"></label>
 <label class="body-ac-formula">Ліва нога<input type="text" maxlength="1000" data-body-ac-formula="left_leg" aria-label="Формула КБ: Ліва нога"></label>
@@ -808,6 +799,12 @@
                                                                             <label>КБ броні / бонус щита<input type="number" min="0" max="9999" id="item_body_armor_ac_{{ membership.lobby.id }}" placeholder="Не задано"></label>
                                                                             <label>Тип броні<select id="item_body_armor_type_{{ membership.lobby.id }}"><option value="light">Легка</option><option value="medium">Середня</option><option value="heavy">Тяжка</option></select></label>
                                                                         </div>
+                                                                        <fieldset class="armor-coverage" data-armor-coverage="create">
+                                                                            <legend>Частини тіла, які захищає броня</legend>
+                                                                            {% for part, label in armor_body_parts.items() %}
+                                                                            <label><input type="checkbox" value="{{ part }}"> {{ label }}</label>
+                                                                            {% endfor %}
+                                                                        </fieldset>
                                                                         <div class="form inline">
                                                                             <div>
                                                                                 <label for="item_armor_class_part_{{ membership.lobby.id }}">Armor Class Part</label>
@@ -1069,6 +1066,12 @@
                                                                             <label>КБ броні / бонус щита<input type="number" min="0" max="9999" id="setting_body_armor_ac_{{ membership.lobby.id }}" data-template-body-armor-ac placeholder="Не задано"></label>
                                                                             <label>Тип броні<select id="setting_body_armor_type_{{ membership.lobby.id }}" data-template-body-armor-type><option value="light">Легка</option><option value="medium">Середня</option><option value="heavy">Тяжка</option></select></label>
                                                                         </div>
+                                                                        <fieldset class="armor-coverage" data-armor-coverage="edit">
+                                                                            <legend>Частини тіла, які захищає броня</legend>
+                                                                            {% for part, label in armor_body_parts.items() %}
+                                                                            <label><input type="checkbox" value="{{ part }}"> {{ label }}</label>
+                                                                            {% endfor %}
+                                                                        </fieldset>
                                                                         <div class="form inline">
                                                                             <div>
                                                                                 <label for="setting_template_armor_class_part_{{ membership.lobby.id }}">Armor Class Part</label>
@@ -1422,7 +1425,7 @@
     window.LOBBY_INVENTORIES = {{ inventory_payloads | tojson }};
     window.LOBBY_TRANSFER_PLAYERS = {{ transfer_players | tojson }};
 </script>
-<script src="{{ url_for('static', filename='inventory.js', v='hands-20261207') }}" defer></script>
+<script src="{{ url_for('static', filename='inventory.js', v='races-coverage-20261216') }}" defer></script>
 <script src="{{ url_for('static', filename='skill_check_rules.js', v='20261207') }}" defer></script>
 <script src="{{ url_for('static', filename='lobby.js', v='skill-check-20261207') }}" defer></script>
 {% endblock %}

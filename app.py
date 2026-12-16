@@ -34,8 +34,10 @@ from werkzeug.utils import secure_filename
 from PIL import Image, UnidentifiedImageError
 from database_options import engine_options
 import warnings
+import json
+from race_rules import RACES, normalize_race, race_bonuses
 from retired_inventory import purge_retired_main_inventory
-from armor_rules import BODY_PARTS, ARMOR_CLASSES, ARMOR_VARIABLES, DEFAULT_ARMOR_FORMULA, body_armor_contexts
+from armor_rules import BODY_PARTS, ARMOR_CLASSES, ARMOR_VARIABLES, DEFAULT_ARMOR_FORMULA, LEGACY_ARMOR_FORMULA, body_armor_contexts, definition_coverage
 
 DEFAULT_DB_DIR = os.environ.get('DRA_DATA_DIR', os.path.join(os.path.dirname(__file__), 'instance'))
 DEFAULT_DB_PATH = os.path.join(DEFAULT_DB_DIR, 'databaseDRA.db')
@@ -301,6 +303,8 @@ DURABLE_ITEM_TYPES = {
 }
 
 
+app.jinja_env.globals['race_options'] = RACES
+app.jinja_env.globals['armor_body_parts'] = BODY_PARTS
 db = SQLAlchemy(app)
 
 
@@ -463,6 +467,7 @@ class ItemDefinition(db.Model):
     fast_w = db.Column(db.Integer, nullable=True)
     fast_h = db.Column(db.Integer, nullable=True)
     ammo_type = db.Column(db.String(120), nullable=True)
+    armor_coverage = db.Column(db.Text, nullable=True)
     armor_ac = db.Column(db.Integer, nullable=True)
     armor_weight_class = db.Column(db.String(10), nullable=False, default='light')
     armor_class_part = db.Column(db.String(20), nullable=True)
@@ -933,6 +938,20 @@ def _ensure_item_definition_columns():
         if 'ammo_type' not in columns:
             db.session.execute(text('ALTER TABLE item_definition ADD COLUMN ammo_type TEXT'))
             print('[DB MIGRATION] Added item_definition.ammo_type', file=sys.stderr)
+            db.session.commit()
+        if 'armor_coverage' not in columns:
+            db.session.execute(text('ALTER TABLE item_definition ADD COLUMN armor_coverage TEXT'))
+            # Split the former shared torso/belly override once, during this migration.
+            db.session.execute(text("""
+                INSERT INTO character_formula (lobby_id, user_id, field_key, formula, updated_at)
+                SELECT old.lobby_id, old.user_id, 'ac_belly', old.formula, old.updated_at
+                FROM character_formula AS old
+                WHERE old.field_key = 'ac_torso' AND NOT EXISTS (
+                    SELECT 1 FROM character_formula AS existing
+                    WHERE existing.lobby_id = old.lobby_id AND existing.user_id = old.user_id
+                    AND existing.field_key = 'ac_belly'
+                )
+            """))
             db.session.commit()
         if 'armor_ac' not in columns:
             db.session.execute(text('ALTER TABLE item_definition ADD COLUMN armor_ac INTEGER'))
@@ -1876,6 +1895,7 @@ def serialize_item_definition(definition: ItemDefinition) -> dict:
             'max': definition.armor_class_max,
             'ac': definition.armor_ac,
             'weight_class': definition.armor_weight_class or 'light',
+            'coverage': definition_coverage(definition),
         },
     }
 
@@ -2194,6 +2214,11 @@ def compute_weight_capacity(attributes: CharacterAttributes) -> int:
     return max(3, (strength_modifier + 2) * 5)
 
 
+def compute_max_carry_weight(attributes: CharacterAttributes, *, capacity=None):
+    comfort = compute_weight_capacity(attributes) if capacity is None else capacity
+    return comfort * 3 + race_bonuses(attributes.race)['capacity']
+
+
 def build_weight_payload(user_id: int, *, log_context: str = 'inventory') -> dict:
     instances = ItemInstance.query.filter_by(owner_id=user_id).all()
     current_weight = compute_inventory_weight(instances, user_id=user_id, log_context=log_context)
@@ -2207,7 +2232,8 @@ def build_weight_payload(user_id: int, *, log_context: str = 'inventory') -> dic
         current_weight,
         capacity,
     )
-    return {'current': round(current_weight, 2), 'capacity': capacity}
+    return {'current': round(current_weight, 2), 'capacity': capacity,
+            'maximum': compute_max_carry_weight(attributes, capacity=capacity)}
 
 
 def compute_max_stats(strength: int) -> tuple[int, int]:
@@ -2936,7 +2962,7 @@ def compute_character_derived_stats(
     ki_current = stats.ki_current if stats.ki_current is not None else min(ki_max, 100)
     ki_current = max(ki_current, 0)
     dex_modifier = modifiers.get('dex', 0)
-    speed = 0 if dex_modifier <= -3 else 9 + 1.5 * dex_modifier
+    speed = 0 if dex_modifier <= -3 else race_bonuses(attributes.race)['speed'] + 1.5 * dex_modifier
     return {
         'ki_max': ki_max,
         'ki_current': ki_current,
@@ -2951,7 +2977,8 @@ def build_attributes_payload(user_id: int, viewer: Optional[User], lobby_id: Opt
     formula = resolve_attribute_formula()
     modifiers = compute_attribute_modifiers(attributes, formula)
     return {
-        'race': attributes.race or '',
+        'race': normalize_race(attributes.race),
+        'race_label': race_bonuses(attributes.race)['name'] if normalize_race(attributes.race) else '',
         'mastery': mastery_from_attributes(attributes),
         'debuffs': attributes.debuffs or '',
         'diseases': attributes.diseases or '',
@@ -3195,6 +3222,7 @@ def build_instance_payload(
             'max': definition.armor_class_max,
             'ac': definition.armor_ac,
             'weight_class': definition.armor_weight_class or 'light',
+            'coverage': definition_coverage(definition),
         },
     }
 
@@ -3358,7 +3386,8 @@ def build_inventory_payload(
         },
         'containers': containers,
         'items': items_payload,
-        'weight': {'current': round(current_weight, 2), 'capacity': capacity},
+        'weight': {'current': round(current_weight, 2), 'capacity': capacity,
+                   'maximum': compute_max_carry_weight(attributes, capacity=capacity)},
         'permissions': permissions,
         'body_armor': build_body_armor_payload(user.id, lobby_id, viewer, instances=instances, attributes=attributes),
         'stats': {
@@ -6070,7 +6099,9 @@ def build_body_armor_payload(user_id, lobby_id, viewer, *, instances=None, attri
     can_manage = bool(viewer and is_master(viewer, lobby_id))
     values, visible_formulas, errors = {}, {}, {}
     for part in BODY_PARTS:
-        expression = formulas.get('ac_' + part) or DEFAULT_ARMOR_FORMULA
+        expression = formulas.get('ac_' + part)
+        if not expression or expression == LEGACY_ARMOR_FORMULA:
+            expression = DEFAULT_ARMOR_FORMULA
         try:
             values[part] = evaluate_stat_formula(expression, contexts[part])
             if not math.isfinite(values[part]):
@@ -6122,6 +6153,22 @@ def body_armor_api(lobby_id, user_id):
             delete_character_formula(lobby_id, user_id, field_key)
     db.session.commit()
     return jsonify({'ok': True, 'body_armor': candidate})
+
+
+def parse_armor_coverage(data, definition=None):
+    if 'armor_coverage' not in data:
+        return definition.armor_coverage if definition else None
+    raw = data.get('armor_coverage')
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raise ValueError('invalid_armor_coverage')
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or len(raw) > len(BODY_PARTS) or any(not isinstance(part, str) or part not in BODY_PARTS for part in raw):
+        raise ValueError('invalid_armor_coverage')
+    return json.dumps(list(dict.fromkeys(raw)))
 
 
 def parse_body_armor_fields(data, definition=None):
@@ -6457,7 +6504,10 @@ def update_character_profile(lobby_id: int, user_id: int):
         return jsonify({'ok': False, 'error': 'invalid_payload'}), 400
     attributes = ensure_character_attributes(user_id)
     if race is not None:
-        attributes.race = str(race).strip()
+        selected_race = normalize_race(race)
+        if not selected_race:
+            return jsonify({'error': 'invalid_race'}), 400
+        attributes.race = selected_race
     db.session.commit()
     target_user = User.query.get(user_id)
     if not target_user:
@@ -6479,6 +6529,7 @@ def update_character_profile(lobby_id: int, user_id: int):
     db.session.commit()
     return jsonify({
         'ok': True,
+        'weight': build_weight_payload(user_id),
         'attributes': build_attributes_payload(user_id, user, lobby_id),
         'stats': {
             'strength': stats.strength,
@@ -6541,7 +6592,10 @@ def update_character_attributes():
         return jsonify({'error': 'not_in_lobby'}), 403
     attributes = ensure_character_attributes(target_user_id)
     if 'race' in data:
-        attributes.race = (data.get('race') or '').strip()
+        selected_race = normalize_race(data.get('race'))
+        if not selected_race:
+            return jsonify({'error': 'invalid_race'}), 400
+        attributes.race = selected_race
     if 'mastery' in data:
         return jsonify({'error': 'mastery_is_derived'}), 400
     for stat_key, column in ATTRIBUTE_COLUMN_MAP.items():
@@ -6560,6 +6614,7 @@ def update_character_attributes():
         db.session.commit()
     return jsonify({
         'ok': True,
+        'weight': build_weight_payload(target_user_id),
         'attributes': build_attributes_payload(target_user_id, viewer, lobby_id),
         'body_armor': build_body_armor_payload(target_user_id, lobby_id, viewer),
         'stats': {
@@ -6800,6 +6855,7 @@ def create_item_template():
     ammo_type_raw = (data.get('ammo_type') or '').strip()
     try:
         armor_ac, armor_weight_class = parse_body_armor_fields(data)
+        armor_coverage = parse_armor_coverage(data)
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
     armor_class_part = (data.get('armor_class_part') or '').strip()
@@ -6871,6 +6927,7 @@ def create_item_template():
         fast_w=fast_w if type_name == 'belt' and fast_w > 0 else None,
         fast_h=fast_h if type_name == 'belt' and fast_h > 0 else None,
         ammo_type=ammo_type,
+        armor_coverage=armor_coverage,
         armor_ac=armor_ac,
         armor_weight_class=armor_weight_class,
         armor_class_part=armor_class_part_value,
@@ -6992,6 +7049,7 @@ def search_item_templates():
                 'max': definition.armor_class_max,
             'ac': definition.armor_ac,
             'weight_class': definition.armor_weight_class or 'light',
+            'coverage': definition_coverage(definition),
             },
         })
     return jsonify({'ok': True, 'results': payload})
@@ -7054,6 +7112,7 @@ def update_item_template():
     ammo_type_raw = (data.get('ammo_type') or '').strip()
     try:
         armor_ac, armor_weight_class = parse_body_armor_fields(data, definition)
+        armor_coverage = parse_armor_coverage(data, definition)
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
     armor_class_part = (data.get('armor_class_part') or '').strip()
@@ -7122,6 +7181,7 @@ def update_item_template():
     definition.fast_w = fast_w if type_name == 'belt' and fast_w > 0 else None
     definition.fast_h = fast_h if type_name == 'belt' and fast_h > 0 else None
     definition.ammo_type = ammo_type
+    definition.armor_coverage = armor_coverage
     definition.armor_ac = armor_ac
     definition.armor_weight_class = armor_weight_class
     definition.armor_class_part = armor_class_part_value
