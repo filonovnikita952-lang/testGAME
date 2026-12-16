@@ -22,6 +22,7 @@ body { min-height: 100vh; }
 .rules-layout { overflow: visible; align-items: start; }
 .rules-cards, .rules-category-list { overflow: visible; }
 .rules-cards-panel { min-width: 0; }
+.page--rules { width: 100%; min-width: 0; }
 .rules-search { min-width: 0; max-width: 100%; }
 .rules-search input { min-width: 0; width: 100%; }
 .rules-category__select { background: none; border: 0; color: inherit; font: inherit; font-weight: 600; text-align: left; padding: 0; min-width: 0; flex: 1; cursor: pointer; }
@@ -163,7 +164,6 @@ body { min-height: 100vh; }
 @media (min-width: 1024px) {
     .page--rules { width: 100%; max-width: 1920px; box-sizing: border-box; padding-inline: clamp(20px, 2vw, 48px); }
     .rules-categories { flex-basis: 230px; }
-    .rules-card__body { max-width: 85ch; }
 }
 
 .body-ac { display: inline-flex; align-items: center; justify-content: center; min-width: 2.3em; padding: 3px 6px; margin-right: 6px; border: 1px solid var(--border); border-radius: 6px; font-variant-numeric: tabular-nums; }
