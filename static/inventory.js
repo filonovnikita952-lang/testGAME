@@ -271,10 +271,10 @@
         bindEvents() {
             if (this.rosterList) {
                 this.rosterList.querySelectorAll('.roster-card').forEach((card) => {
-                    card.addEventListener('click', () => {
-                        const playerId = card.dataset.playerId;
-                        if (!playerId) return;
-                        this.setSelectedPlayer(playerId, card);
+                    card.addEventListener('toggle', () => {
+                        if (card.open && card.dataset.playerId) {
+                            this.setSelectedPlayer(card.dataset.playerId);
+                        }
                     });
                 });
             }
@@ -826,15 +826,12 @@
             }
         }
 
-        setSelectedPlayer(playerId, card) {
+        setSelectedPlayer(playerId) {
             this.selectedPlayerId = playerId;
             if (this.rosterList) {
                 this.rosterList.querySelectorAll('.roster-card').forEach((item) => {
                     item.classList.toggle('is-selected', item.dataset.playerId === playerId);
                 });
-            }
-            if (card) {
-                card.open = true;
             }
             this.refreshInventory(playerId);
         }

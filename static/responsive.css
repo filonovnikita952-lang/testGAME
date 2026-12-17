@@ -196,3 +196,14 @@ body { min-height: 100vh; }
 @media (max-width: 640px) {
     .public-profile { display: flex; flex-direction: column; align-items: stretch; }
 }
+
+.roster-card__summary::after {
+    content: '';
+    width: .45em;
+    height: .45em;
+    margin-inline: auto .3em;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+.roster-card[open] > .roster-card__summary::after { transform: rotate(225deg); }
