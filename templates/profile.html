@@ -19,6 +19,7 @@
     </div>
     <div class="profile__info">
         <h2>{{ user.nickname }}</h2>
+        <a class="button ghost" href="{{ url_for('public_profile', user_id=user.id) }}">Переглянути публічний профіль</a>
         <p class="muted">Поточний нікнейм: <strong>{{ user.nickname }}</strong></p>
         <a class="button ghost" href="{{ url_for('log_out') }}">Вийти</a>
         <p class="muted">{{ user.email }}</p>

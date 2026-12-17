@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}{{ account.nickname }} | DRA{% endblock %}
+{% block header_title %}Профіль користувача{% endblock %}
+{% block content %}
+<section class="glass-panel profile public-profile">
+    <div class="profile__avatar">
+        <img src="{{ url_for('static', filename=static_path(account.userImage)) if account.userImage else url_for('static', filename='images/default_avatar.png') }}"
+             alt="Аватар {{ account.nickname }}" class="avatar avatar--large">
+    </div>
+    <div class="profile__info">
+        <h2>{{ account.nickname }}</h2>
+        <h3>Опис акаунту</h3>
+        <p class="public-profile__description">{{ account.description or 'Опис ще не додано.' }}</p>
+        {% if user and user.id == account.id %}
+            <a class="button" href="{{ url_for('profile') }}">Редагувати свій профіль</a>
+        {% endif %}
+        <a class="button ghost" href="{{ url_for('lobby_page') if user else url_for('index') }}">Повернутися</a>
+    </div>
+</section>
+{% endblock %}

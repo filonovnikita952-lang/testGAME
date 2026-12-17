@@ -1,4 +1,11 @@
 (() => {
+    document.querySelectorAll('[data-kick-player]').forEach((form) => {
+        form.addEventListener('submit', (event) => {
+            if (!window.confirm('Виключити гравця з лобі? Інвентар та персонаж збережуться, повторний вхід буде доступний.')) {
+                event.preventDefault();
+            }
+        });
+    });
     const SKILL_CHECK_TIME_LIMIT = 30;
     const DEBUG_SKILL_CHECK = String(window.DEBUG_SKILL_CHECK || '') === '1';
     const statGroups = document.querySelectorAll('[data-stat-group]');
@@ -135,7 +142,18 @@
         async refresh() {
             if (!this.lobbyId || !this.messages) return;
             try {
-                this.chatRefresh ??= window.createPollRefresh(Math.max(5000, this.pollInterval));
+                this.chatRefresh ??= window.createPollRefresh(Math.max(5000, this.pollInterval), {
+                    fetcher: async (...args) => {
+                        const response = await fetch(...args);
+                        if (response.status === 403) {
+                            const data = await response.clone().json().catch(() => ({}));
+                            if (data.error === 'not_in_lobby') {
+                                window.location.assign('/Lobby');
+                            }
+                        }
+                        return response;
+                    },
+                });
                 const data = await this.chatRefresh(`/api/lobby/${this.lobbyId}/chat?after_id=${this.latestId}`);
                 if (data === undefined) return;
                 const newMessages = Array.isArray(data.messages) ? data.messages : [];
