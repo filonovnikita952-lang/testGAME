@@ -1586,6 +1586,18 @@ def update_last_seen():
         db.session.commit()
 
 
+@app.before_request
+def require_lobby_membership():
+    # Revoke access from already-open tabs and direct requests after a kick.
+    lobby_id = (request.view_args or {}).get('lobby_id')
+    if lobby_id is None or not request.path.startswith('/api/lobby/'):
+        return None
+    user = current_user()
+    if user and not user.is_admin and not get_membership(user, lobby_id):
+        return jsonify({'error': 'not_in_lobby', 'redirect_url': url_for('lobby_page')}), 403
+    return None
+
+
 def require_user() -> User:
     user = current_user()
     if not user:
@@ -3577,6 +3589,12 @@ def index():
     return response
 
 
+@app.route('/profile/<int:user_id>')
+def public_profile(user_id: int):
+    account = db.get_or_404(User, user_id)
+    return render_template('public_profile.html', user=current_user(), account=account)
+
+
 @app.route('/profile', methods=['GET', 'POST'])
 def profile():
     user = require_user()
@@ -4032,6 +4050,29 @@ def lobby_page():
                 db.session.delete(membership)
                 db.session.commit()
                 flash('Ви вийшли з лобі.', 'info')
+
+        elif action == 'kick':
+            lobby_id = parse_int(request.form.get('lobby_id'), 0)
+            member_id = parse_int(request.form.get('member_id'), 0)
+            lobby = db.session.get(Lobby, lobby_id)
+            member = LobbyMember.query.filter_by(id=member_id, lobby_id=lobby_id).first()
+            if not lobby or not member:
+                flash('Учасника не знайдено в цьому лобі.', 'warning')
+            elif not is_master(user, lobby_id):
+                return jsonify({'error': 'forbidden'}), 403
+            elif member.user_id in {lobby.admin_id, user.id}:
+                flash('Власника лобі та себе виключати не можна.', 'warning')
+            else:
+                # Membership is separate from all character and inventory records.
+                db.session.delete(member)
+                db.session.commit()
+                check = ACTIVE_SKILL_CHECKS.get(lobby_id)
+                if check and check.target_user_id == member.user_id:
+                    ACTIVE_SKILL_CHECKS.pop(lobby_id, None)
+                shop = ACTIVE_SHOPS.get(lobby_id)
+                if shop and shop.owner_id == member.user_id:
+                    ACTIVE_SHOPS.pop(lobby_id, None)
+                flash('Гравця виключено. Його дані збережено, він може приєднатися знову.', 'success')
 
         elif action == 'set_role':
             lobby_id = parse_int(request.form.get('lobby_id'), 0)

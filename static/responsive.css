@@ -189,3 +189,10 @@ body { min-height: 100vh; }
 .rules-table-editor td { padding: 3px; }
 .rules-table-editor td input { width: 140px; min-height: 44px; }
 .rules-table-editor button { min-height: 44px; }
+
+/* Public descriptions retain line breaks and fit narrow screens. */
+.public-profile, .public-profile .profile__info { min-width: 0; }
+.public-profile__description { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+    .public-profile { display: flex; flex-direction: column; align-items: stretch; }
+}

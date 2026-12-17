@@ -129,6 +129,7 @@
                                                     <strong>{{ member.user.nickname }}</strong>
                                                     <p class="muted">{{ member.user.description or 'Опис ще не додано.' }}</p>
                                                     <div class="roster-card__actions">
+                                                        <a class="button ghost" href="{{ url_for('public_profile', user_id=member.user_id) }}">Профіль</a>
                                                         <button class="button ghost" type="button" data-action="view-inventory">Інвентар</button>
                                                         <button class="button ghost" type="button" data-action="send-item">Передати</button>
                                                         <button class="button ghost" type="button" data-action="ping">Пінг</button>
@@ -141,6 +142,14 @@
                                                             <span class="chip">Профіль: без опису</span>
                                                         {% endif %}
                                                     </div>
+                                                    {% if is_master_user and member.user_id != user.id and member.user_id != membership.lobby.admin_id %}
+                                                        <form method="post" class="roster-card__form" data-kick-player>
+                                                            <input type="hidden" name="action" value="kick">
+                                                            <input type="hidden" name="lobby_id" value="{{ membership.lobby.id }}">
+                                                            <input type="hidden" name="member_id" value="{{ member.id }}">
+                                                            <button type="submit" class="button danger">Виключити з лобі</button>
+                                                        </form>
+                                                    {% endif %}
                                                     {% if membership.lobby.admin_id == user.id and member.user_id != user.id %}
                                                         <form method="post" class="form inline roster-card__form">
                                                             <input type="hidden" name="action" value="set_role">
@@ -1427,5 +1436,5 @@
 </script>
 <script src="{{ url_for('static', filename='inventory.js', v='races-coverage-20261216') }}" defer></script>
 <script src="{{ url_for('static', filename='skill_check_rules.js', v='20261207') }}" defer></script>
-<script src="{{ url_for('static', filename='lobby.js', v='skill-check-20261207') }}" defer></script>
+<script src="{{ url_for('static', filename='lobby.js', v='profiles-kick-20261217') }}" defer></script>
 {% endblock %}
