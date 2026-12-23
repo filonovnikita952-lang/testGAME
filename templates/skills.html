@@ -10,15 +10,16 @@
         <div>
             <p class="skills-eyebrow">DRA Skill Tree</p>
             <h1>Прокачка персонажа</h1>
-            <p class="muted">Вмикайте навички послідовно в кожній гілці. Для активації наступного рівня потрібно мати активні всі попередні. Щоб активувати або вимкнути навичку, утримуйте її ~1.5 секунди.</p>
+            <p class="muted">Рухайтеся вгору від основи кожної гілки. Спочатку активуйте попередні рівні.</p>
+            <div class="skill-guide"><span><b>Натискання · Enter</b> Деталі навички</span><span><b>Утримання · Пробіл 1,5 с</b> Увімкнути або вимкнути</span></div>
         </div>
     </header>
 
     <section class="skills-panel">
         <div class="skills-tabs" data-skill-tabs></div>
         <div class="skills-layout">
-            <aside class="skills-detail" data-skill-detail>
-                <p class="skills-detail__eyebrow">Остання навичка</p>
+            <aside class="skills-detail" tabindex="-1" aria-label="Деталі навички" data-skill-detail>
+                <p class="skills-detail__eyebrow">Обрана навичка</p>
                 <h3 class="skills-detail__title" data-skill-detail-title>Оберіть навичку</h3>
                 <p class="skills-detail__status muted" data-skill-detail-status>Натисніть на вузол, щоб переглянути інформацію.</p>
                 <dl class="skills-detail__list" data-skill-detail-list></dl>
@@ -28,7 +29,7 @@
             <aside class="skills-subclasses" data-skill-subclasses></aside>
             <section class="skills-grid" data-skill-grid></section>
         </div>
-        <p class="skills-hint" data-skill-hint></p>
+        <p class="skills-hint" role="status" data-skill-hint></p>
     </section>
 
     <div class="skill-tooltip" id="skill-tooltip" role="tooltip" aria-hidden="true"></div>
@@ -37,5 +38,5 @@
 <script>
     window.SKILL_PROFILE_ID = {{ user.id }};
 </script>
-<script src="{{ url_for('static', filename='skills.js') }}" defer></script>
+<script src="{{ url_for('static', filename='skills.js', v='tree-2') }}" defer></script>
 {% endblock %}

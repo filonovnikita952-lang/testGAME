@@ -39,7 +39,7 @@ with sync_playwright() as p:
                 page.set_viewport_size({'width': width, 'height': height})
                 paths = ('/', '/rules', '/LogIn', '/SignUp') if uid == 0 else ('/Lobby', '/rules')
                 if uid == 1:
-                    paths += ('/', '/profile', '/News', '/skills', '/admin/users', '/admin/skills', '/LogIn', '/SignUp')
+                    paths += ('/', '/profile', '/profile/2', '/skills', '/admin/users', '/admin/skills', '/LogIn', '/SignUp')
                 for path in paths:
                     response = page.goto(BASE + path)
                     page.wait_for_timeout(60)

@@ -7,7 +7,7 @@
 <section class="glass-panel profile">
     <div class="profile__avatar">
         {% if user.userImage %}
-            <img src="{{ url_for('static', filename=static_path(user.userImage)) }}" alt="Avatar" class="avatar avatar--large">
+            <img src="{{ avatar_url(user.userImage) }}" alt="Avatar" class="avatar avatar--large">
         {% else %}
             <img src="/static/images/default_avatar.png" alt="Аватар" class="avatar avatar--large">
         {% endif %}
@@ -48,12 +48,14 @@
         </form>
 
         <form action="{{ url_for('update_profile_avatar') }}" method="post" enctype="multipart/form-data" class="form">
+            {% if drive_csrf is defined %}<input type="hidden" name="csrf" value="{{ drive_csrf() }}">{% endif %}
             <label for="avatar">Оновити аватар (JPG, PNG, WebP; до 2 MB, 4 мегапікселів)</label>
             <input type="file" id="avatar" name="avatar" accept="image/jpeg,image/png,image/webp" required>
             <button type="submit" class="button">Завантажити аватар</button>
         </form>
 
         <form action="{{ url_for('remove_profile_avatar') }}" method="post">
+            {% if drive_csrf is defined %}<input type="hidden" name="csrf" value="{{ drive_csrf() }}">{% endif %}
             <button type="submit" class="button ghost">Видалити аватар</button>
         </form>
 

@@ -22,13 +22,14 @@
     <link rel="icon" type="image/png" href="/static/images/logo35.png">
     <link rel="stylesheet" href="/static/style.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='responsive.css', v='roster-toggle-20261217') }}">
-    <script src="{{ url_for('static', filename='navigation.js', v='mobile-20261113') }}" defer></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}">
+    <script src="{{ url_for('static', filename='navigation.js', v='photo-202612') }}" defer></script>
     <title>{% block title %}DRA | Digital RPG Assistant{% endblock %}</title>
 </head>
 <body>
 <header class="header">
     <div class="brand">
-        <span class="logo" aria-label="DRA">DRA</span>
+        <img class="logo" src="/static/images/logo35.png" alt="DRA">
         <div>
             <p class="brand__tag">Digital RPG Assistant</p>
             <h1 class="brand__title">{% block header_title %}DRA Control Hub{% endblock %}</h1>
@@ -48,7 +49,7 @@
                 <span>{{ user.nickname }}</span>
                 <a href="{{ url_for('profile') }}">
                     {% if user.userImage %}
-                        <img src="{{ url_for('static', filename=static_path(user.userImage)) }}" alt="avatar" class="avatar">
+                        <img src="{{ avatar_url(user.userImage) }}" alt="avatar" class="avatar">
                     {% else %}
                         <img src="/static/images/default_avatar.png" alt="Аватар" class="avatar">
                     {% endif %}

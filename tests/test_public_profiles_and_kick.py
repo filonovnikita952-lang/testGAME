@@ -106,3 +106,15 @@ def test_kick_buttons_and_profile_links_follow_permissions(world):
     assert f'/profile/{world["player"]}' in master_page
     player_page = client_as(world['player']).get('/Lobby').get_data(as_text=True)
     assert 'data-kick-player' not in player_page
+
+
+def test_public_profile_without_flask_sqlalchemy_3_helper(world, monkeypatch):
+    # Flask-SQLAlchemy 2.5.1 has no SQLAlchemy.get_or_404.
+    monkeypatch.delattr(type(m.db), 'get_or_404', raising=False)
+    client = client_as(world['master'])
+    assert sum(rule.endpoint == 'public_profile' for rule in m.app.url_map.iter_rules()) == 1
+    for role in ('player', 'master', 'admin', 'outsider'):
+        response = client.get(f"/profile/{world[role]}")
+        assert response.status_code == 200
+        assert f'<h2>{role}</h2>' in response.get_data(as_text=True)
+    assert client.get('/profile/999999').status_code == 404

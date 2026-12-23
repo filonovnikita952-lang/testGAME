@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8"><title>Фото DRA</title>
+<h1>Google Drive · Фото DRA</h1>
+<form method="post" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{ drive_csrf() }}">
+{% if connected %}
+{% if expired %}<p role="alert">Доступ Google Drive закінчився або був відкликаний. Локальні фото збережено. Підключіть той самий акаунт повторно.</p>{% endif %}
+<p>У режимі External / Testing повторна авторизація потрібна через 7 днів.</p>
+<button name="action" value="reconnect" formnovalidate>Повторно підключити Google Drive</button>
+<button name="action" value="bind" formnovalidate>Перевірити та прив’язати наявні папки з folders.json</button>
+{% if allow_create %}
+<button name="action" value="setup" formnovalidate>Створити окремі приватні папки або додати нові типи</button>
+{% endif %}
+<h2>Фото предмета</h2><p>Зображення бачитимуть гравці з доступом до предмета, зокрема у відкритій крамниці.</p>
+<label>ID шаблону <input type="number" name="item_id" min="1" required></label>
+<label>Фото <input type="file" name="image" accept="image/png,image/jpeg,image/webp" required></label>
+<button name="action" value="item">Зберегти та переглянути</button>
+{% else %}
+<button name="action" value="connect">Підключити Google Drive</button>
+{% endif %}
+</form></html>

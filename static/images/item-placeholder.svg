@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160">
+ <defs><radialGradient id="sky"><stop stop-color="#364758"/><stop offset="1" stop-color="#141927"/></radialGradient></defs>
+ <rect width="240" height="160" rx="16" fill="url(#sky)"/>
+ <g stroke="#edbf80" fill="none" stroke-linejoin="round">
+  <circle cx="120" cy="80" r="60" opacity=".35"/>
+  <path d="M120 15v14m0 102v14M55 80h14m102 0h14"/>
+  <path stroke-width="2.5" fill="#233044" d="m120 38 37 21v42l-37 21-37-21V59z"/>
+  <path stroke-width="2" d="m83 59 37 22 37-22m-37 22v41M101 49l37 21v14"/>
+ </g>
+</svg>

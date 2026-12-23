@@ -75,6 +75,28 @@
     const ATTRIBUTE_RADAR_RADIUS = 95;
     const ATTRIBUTE_RADAR_RINGS = 5;
 
+    const viewer = document.querySelector('.photo-viewer');
+    const placeholder = '/static/images/item-placeholder.svg';
+
+    function showItemImage(image, item) {
+        if (!image) return;
+        const button = image.closest('button');
+        button.hidden = !item;
+        if (!item) return;
+        image.alt = item.name;
+        image.onerror = () => {
+            image.onerror = null;
+            image.src = placeholder;
+        };
+        const src = item.image_path || placeholder;
+        if (image.getAttribute('src') !== src) image.src = src;
+        button.onclick = () => {
+            viewer.querySelector('strong').textContent = item.name;
+            viewer.querySelector('img').replaceWith(image.cloneNode());
+            viewer.showModal();
+        };
+    }
+
     class LobbyInventory {
         constructor(root) {
             this.root = root;
@@ -269,12 +291,32 @@
         }
 
         bindEvents() {
+            const room = this.root.closest('.workspace');
+            const views = room?.querySelector('.room-views');
+            if (views) {
+                const buttons = views.querySelectorAll('button');
+                const selectView = (view) => {
+                    room.dataset.view = view;
+                    buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+                    if (view !== 'party') this.renderItems();
+                };
+                views.hidden = false;
+                buttons.forEach(b => b.addEventListener('click', () => selectView(b.dataset.view)));
+                selectView('party');
+            }
             if (this.rosterList) {
                 this.rosterList.querySelectorAll('.roster-card').forEach((card) => {
+                    const id = card.dataset.playerId;
+                    const allowed = this.isMaster || this.role === 'spectator' || String(id) === String(this.currentUserId);
                     card.addEventListener('toggle', () => {
-                        if (card.open && card.dataset.playerId) {
-                            this.setSelectedPlayer(card.dataset.playerId);
-                        }
+                        if (card.open && id && allowed) this.setSelectedPlayer(id);
+                    });
+                    card.querySelector('[data-action="view-inventory"]')?.addEventListener('click', () => {
+                        if (!allowed) return;
+                        if (String(this.selectedPlayerId) !== id) this.setSelectedPlayer(id);
+                        const gear = views?.querySelector('[data-view="gear"]');
+                        gear?.click();
+                        gear?.focus();
                     });
                 });
             }
@@ -295,6 +337,7 @@
                     this.cancelDrag();
                     return;
                 }
+                if (viewer?.open) return;
                 if (event.key === 'Escape' && this.mapOverlay?.classList.contains('is-open')) {
                     this.closeMapOverlay();
                     return;
@@ -715,10 +758,11 @@
                     ? (item.str_current <= 0 ? 'Broken' : `${item.str_current}/${item.max_durability}`)
                     : '—';
                 element.innerHTML = `
-                    <div class="inventory-item__label">${item.name}</div>
+                    <div class="inventory-item__label"></div>
                     <div class="inventory-item__meta">${durabilityLabel}</div>
                     ${item.stackable ? `<div class="inventory-item__qty">x${item.amount}</div>` : ''}
                 `;
+                element.querySelector('.inventory-item__label').textContent = item.name;
                 element.addEventListener('click', (event) => {
                     event.stopPropagation();
                     this.shopDetailItemId = item.id;
@@ -735,6 +779,7 @@
         }
 
         updateShopDetails(item) {
+            showItemImage(this.shopDetailImage, item);
             if (!this.shopDetailName || !this.shopDetailDescription) return;
             if (!item) {
 
@@ -846,7 +891,9 @@
             });
             if (payload.user) {
                 this.selectedPlayerId = payload.user.id;
-                if (this.playerName) this.playerName.textContent = payload.user.name || 'Player';
+                this.root.querySelectorAll('[data-player-name]').forEach(name => {
+                    name.textContent = payload.user.name || 'Player';
+                });
                 if (this.playerRole) {
                     const roleLabel = this.permissions.can_edit ? 'Керує' : 'Перегляд';
                     this.playerRole.textContent = roleLabel;
@@ -1013,10 +1060,11 @@
                     ? (item.str_current <= 0 ? 'Broken' : `${item.str_current}/${item.max_durability}`)
                     : '—';
                 element.innerHTML = `
-                    <div class="inventory-item__label">${item.name}</div>
+                    <div class="inventory-item__label"></div>
                     <div class="inventory-item__meta">${durabilityLabel}</div>
                     ${item.stackable ? `<div class="inventory-item__qty">x${item.amount}</div>` : ''}
                 `;
+                element.querySelector('.inventory-item__label').textContent = item.name;
                 if (this.permissions.can_edit) {
                     element.addEventListener('pointerdown', (event) => this.startDrag(event, item));
                     element.addEventListener('contextmenu', (event) => this.openContextMenu(event, item));
@@ -1920,6 +1968,7 @@
         }
 
         updateDetailsPanel(item) {
+            showItemImage(this.detailImage, item);
             if (this.moveForm) {
                 this.moveForm.classList.toggle('is-hidden', !item || !this.permissions.can_edit);
                 if (item) {
