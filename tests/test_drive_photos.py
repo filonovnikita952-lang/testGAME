@@ -19,7 +19,8 @@ def site(tmp_path, monkeypatch):
     monkeypatch.setenv('DRA_DRIVE_CREATE_TREE', '1')
     user = SimpleNamespace(id=8, is_admin=True)
     model = Mock()
-    model.query.filter_by.return_value.first.return_value = SimpleNamespace(id=4, type_id=7)
+    model.query.filter_by.return_value.first.return_value = SimpleNamespace(id=4, type_id=7, photo_key=None)
+    model.query.filter_by.return_value.first_or_404.return_value = model.query.filter_by.return_value.first.return_value
     model.query.all.return_value = [SimpleNamespace(id=7, name='Armor')]
     mirror = drive.register(app, lambda: user if user.id else None, model, model, model, str, 'unlock')
     client = app.test_client()

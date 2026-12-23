@@ -34,6 +34,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 from PIL import Image, UnidentifiedImageError
 from database_options import engine_options
+from drive_photos import ItemPhotoError, register as register_drive
 import warnings
 import json
 from race_rules import RACES, normalize_race, race_bonuses
@@ -455,6 +456,8 @@ class ItemDefinition(db.Model):
     name = db.Column(db.String(120), nullable=False)
     description = db.Column(db.Text, nullable=False)
     image_path = db.Column('image', db.String(255), nullable=True)
+    show_icon = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    photo_key = db.Column(db.String(32), nullable=True)
     w = db.Column('width', db.Integer, nullable=False, default=1)
     h = db.Column('height', db.Integer, nullable=False, default=1)
     weight = db.Column(db.Float, nullable=False, default=0)
@@ -912,6 +915,12 @@ def _ensure_item_definition_columns():
     inspector = inspect(db.engine)
     if 'item_definition' in inspector.get_table_names():
         columns = {column['name'] for column in inspector.get_columns('item_definition')}
+        if 'show_icon' not in columns:
+            db.session.execute(text('ALTER TABLE item_definition ADD COLUMN show_icon BOOLEAN NOT NULL DEFAULT 0'))
+            db.session.commit()
+        if 'photo_key' not in columns:
+            db.session.execute(text('ALTER TABLE item_definition ADD COLUMN photo_key VARCHAR(32)'))
+            db.session.commit()
         if 'is_cloth' not in columns:
             db.session.execute(text('ALTER TABLE item_definition ADD COLUMN is_cloth BOOLEAN DEFAULT 0'))
             print('[DB MIGRATION] Added item_definition.is_cloth', file=sys.stderr)
@@ -1466,6 +1475,8 @@ def avatar_url(path):
 def inject_helpers():
     return {
         'static_path': normalize_static_path,
+        'item_photo_csrf': lambda: session.setdefault('item_photo_csrf', secrets.token_urlsafe()),
+        'item_drive_enabled': 'drive_item_upload' in app.extensions,
         'is_user_online': is_user_online,
     }
 
@@ -1571,7 +1582,7 @@ def validate_avatar_upload(file) -> Optional[str]:
 
 
 def clear_admin_session():
-    for key in (ADMIN_PANEL_UNLOCK_SESSION_KEY, 'drive_state', 'drive_csrf'):
+    for key in (ADMIN_PANEL_UNLOCK_SESSION_KEY, 'drive_state', 'drive_csrf', 'item_photo_csrf'):
         session.pop(key, None)
 
 
@@ -1897,6 +1908,7 @@ def serialize_item_definition(definition: ItemDefinition) -> dict:
         'name': definition.name,
         'description': definition.description,
         'image': None,
+        'show_icon': bool(definition.show_icon),
         'type': definition.item_type.name if definition.item_type else '',
         'quality': definition.quality,
         'grade': definition.grade,
@@ -3223,7 +3235,8 @@ def build_instance_payload(
         'grade_label': grade_label(definition.grade),
         'description': definition.description,
         'custom_description': visible_custom_description,
-        'image_path': f'/api/items/{instance.id}/photo?lobby_id={lobby_id or 0}',
+        'image_path': f'/api/items/{instance.id}/photo?lobby_id={lobby_id or 0}&v={photo_version(definition)}',
+        'show_icon': bool(definition.show_icon),
         'is_cloth': bool(definition.is_cloth),
         'size': {'w': definition.w, 'h': definition.h},
         'rotatable': True,
@@ -5063,11 +5076,21 @@ def item_photo(instance_id):
                and get_membership(viewer, lobby_id) and shop_container_definition(shop.owner_id, shop.container_id))
     if not in_shop and not can_view_inventory(viewer, item.owner_id, lobby_id):
         abort(403)
+    return serve_item_photo(item.definition)
+
+
+def photo_version(definition):
+    return hashlib.sha256((definition.photo_key or '').encode()).hexdigest()[:12]
+
+
+def serve_item_photo(definition):
     download = app.extensions.get('drive_item_photo')
-    response = download(item.template_id) if download else None
+    response = download(definition.photo_key or definition.id) if download else None
     if response is None:
-        response = local_item_photo(item.definition.image_path)
+        response = local_item_photo(definition.image_path)
     if response is None:
+        if request.args.get('original') == '1':
+            abort(404)
         response = redirect(url_for('static', filename='images/item-placeholder.svg'))
     response.headers.update({'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
     return response
@@ -6933,6 +6956,37 @@ def transfer_inventory_item():
     return jsonify({'status': 'ok'})
 
 
+def valid_item_csrf():
+    csrf = session.get('item_photo_csrf')
+    supplied = request.headers.get('X-Item-CSRF', '')
+    return bool(csrf and secrets.compare_digest(csrf.encode(), supplied.encode()))
+
+
+def apply_item_photo(definition, type_id, data):
+    source = request.files.get('image')
+    if source is None and 'show_icon' not in data:
+        return None
+    if not valid_item_csrf():
+        return jsonify(error='csrf'), 403
+    if 'show_icon' in data:
+        flag = str(data.get('show_icon')).lower()
+        if flag not in {'1', '0', 'true', 'false'}:
+            return jsonify(error='invalid_icon'), 400
+        definition.show_icon = flag in {'1', 'true'}
+    if source is not None:
+        upload = app.extensions.get('drive_item_upload')
+        if not upload:
+            return jsonify(error='drive_setup'), 503
+        # Only switch the template reference on commit. A failed write leaves the old file intact.
+        key = uuid4().hex
+        try:
+            upload(type_id, key, source)
+        except ItemPhotoError as error:
+            return jsonify(error=error.code), error.status
+        definition.photo_key = key
+    return None
+
+
 @app.route('/api/master/item_template/create', methods=['POST'])
 def create_item_template():
     user = require_user()
@@ -7043,6 +7097,8 @@ def create_item_template():
         armor_class_max=armor_class_max if armor_class_part_value else None,
         item_type=item_type,
     )
+    # New templates must not inherit old Drive records when SQLite reuses an ID.
+    definition.photo_key = uuid4().hex
     db.session.add(definition)
     db.session.flush()
 
@@ -7090,6 +7146,10 @@ def create_item_template():
         if created_instances:
             issued_instance_id = created_instances[0].id
 
+    error = apply_item_photo(definition, item_type.id, data)
+    if error:
+        db.session.rollback()
+        return error
     try:
         db.session.commit()
     except SQLAlchemyError as exc:
@@ -7181,10 +7241,12 @@ def get_item_template(template_id: int):
 @app.route('/api/master/item_template/update', methods=['POST'])
 def update_item_template():
     user = require_user()
-    data = request.get_json(silent=True) or {}
+    data = (request.get_json(silent=True) or {}) if request.is_json else request.form
     lobby_id = parse_int(data.get('lobby_id'), 0)
     if not is_master(user, lobby_id):
         return jsonify({'error': 'forbidden'}), 403
+    if not request.is_json and not valid_item_csrf():
+        return jsonify(error='csrf'), 403
     template_id = parse_int(data.get('template_id'), 0)
     if not template_id:
         return jsonify({'error': 'invalid_template'}), 400
@@ -7299,6 +7361,8 @@ def update_item_template():
 
     old_id = template_id
     if new_id != template_id:
+        if not definition.photo_key:
+            definition.photo_key = str(old_id)
         definition.id = new_id
         ItemInstance.query.filter_by(template_id=old_id).update(
             {'template_id': new_id},
@@ -7309,6 +7373,10 @@ def update_item_template():
     if unplaced_ids:
         db.session.rollback()
         return jsonify({'error': 'no_space', 'unplaced': unplaced_ids}), 400
+    error = apply_item_photo(definition, item_type.id, data)
+    if error:
+        db.session.rollback()
+        return error
     try:
         db.session.commit()
     except SQLAlchemyError as exc:
@@ -7494,19 +7562,29 @@ def issue_item_by_id():
     return _handle_giveid_request(lobby_id, data, user)
 
 
-@app.route('/api/master/item_template/<int:template_id>/image', methods=['POST'])
+@app.route('/api/master/item_template/<int:template_id>/image', methods=['GET', 'POST'])
 def update_item_template_image(template_id: int):
     user = require_user()
-    lobby_id = parse_int(request.form.get('lobby_id'), 0)
-    if not is_master(user, lobby_id):
-        return jsonify({'error': 'forbidden'}), 403
-    definition = ItemDefinition.query.get(template_id)
-    if not definition:
-        return jsonify({'error': 'not_found'}), 404
-    return jsonify({'error': 'content_images_disabled'}), 410
+    data = request.args if request.method == 'GET' else request.form
+    if not is_master(user, parse_int(data.get('lobby_id'), 0)):
+        return jsonify(error='forbidden'), 403
+    definition = ItemDefinition.query.filter_by(id=template_id).first_or_404()
+    if request.method == 'GET':
+        return serve_item_photo(definition)
+    if 'show_icon' not in data and 'image' not in request.files:
+        return jsonify(error='missing_image'), 400
+    error = apply_item_photo(definition, definition.type_id, data)
+    if error:
+        db.session.rollback()
+        return error
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        return jsonify(error='db_error'), 500
+    return jsonify(ok=True, show_icon=definition.show_icon)
 
 
-from drive_photos import register as register_drive
 mirror_avatar = register_drive(app, current_user, User, ItemDefinition, ItemType,
                                normalize_static_path, ADMIN_PANEL_UNLOCK_SESSION_KEY)
 
