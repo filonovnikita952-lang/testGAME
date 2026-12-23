@@ -15,7 +15,7 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request
 import warnings
 
 from flask import abort, redirect, render_template, request, Response, session, url_for
-from PIL import Image
+from PIL import Image, ImageOps
 
 CALLBACK = 'https://sanya1825.pythonanywhere.com/admin/google-drive/callback'
 SCOPE = 'https://www.googleapis.com/auth/drive.file'
@@ -159,6 +159,38 @@ class Storage:
             'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
 
 
+class ItemPhotoError(Exception):
+    def __init__(self, code, status):
+        self.code = code
+        self.status = status
+        super().__init__(code)
+
+
+def upload_item_photo(store, type_id, key, source):
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', Image.DecompressionBombWarning)
+            with Image.open(source.stream, formats=['JPEG', 'PNG', 'WEBP']) as image:
+                if image.width * image.height > 4_000_000:
+                    raise ItemPhotoError('invalid_image', 400)
+                image = ImageOps.exif_transpose(image)
+                image.thumbnail((1024, 1024))
+                output = io.BytesIO()
+                image.convert('RGBA').save(output, 'WEBP', quality=88)
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+        raise ItemPhotoError('invalid_image', 400) from None
+    if output.tell() > LIMIT:
+        raise ItemPhotoError('invalid_image', 400)
+    try:
+        store.upload(f'type-{type_id}', f'item-{key}', output.getvalue())
+    except ReconnectRequired:
+        raise ItemPhotoError('drive_expired', 503) from None
+    except FileNotFoundError:
+        raise ItemPhotoError('drive_setup', 503) from None
+    except (HTTPException, OSError, ValueError, KeyError, TypeError):
+        raise ItemPhotoError('drive_failed', 502) from None
+
+
 def register(app, current_user, User, ItemDefinition, ItemType, normalize, unlock_key):
     directory = os.getenv('DRA_DRIVE_DIR')
     if not directory:
@@ -222,19 +254,14 @@ def register(app, current_user, User, ItemDefinition, ItemType, normalize, unloc
                 item = ItemDefinition.query.filter_by(id=request.form.get('item_id', type=int)).first()
                 if not item:
                     return 'Предмет не найден', 404
-                source = request.files['image']
-                with warnings.catch_warnings():
-                    warnings.simplefilter('error', Image.DecompressionBombWarning)
-                    with Image.open(source.stream, formats=['JPEG', 'PNG', 'WEBP']) as img:
-                        if img.width * img.height > 4_000_000:
-                            return 'Слишком большое изображение', 400
-                        img.thumbnail((512, 512))
-                        output = io.BytesIO()
-                        img.convert('RGBA').save(output, 'WEBP', quality=80)
-                store.upload(f'type-{item.type_id}', f'item-{item.id}', output.getvalue())
+                upload_item_photo(store, item.type_id, item.photo_key or item.id, request.files['image'])
                 return redirect(url_for('drive_item', item_id=item.id))
             else:
                 return 'Недоступно', 400
+        except ItemPhotoError as error:
+            if error.code == 'drive_expired':
+                return redirect(url_for('drive_panel'))
+            return 'Перевірте файл і доступ до папки типу на Диску.', error.status
         except ReconnectRequired:
             return redirect(url_for('drive_panel'))
         except (HTTPException, OSError, ValueError, KeyError, TypeError, Image.DecompressionBombError, Image.DecompressionBombWarning):
@@ -271,9 +298,9 @@ def register(app, current_user, User, ItemDefinition, ItemType, normalize, unloc
     @app.get('/admin/google-drive/items/<int:item_id>')
     def drive_item(item_id):
         admin()
-        ItemDefinition.query.filter_by(id=item_id).first_or_404()
+        item = ItemDefinition.query.filter_by(id=item_id).first_or_404()
         try:
-            return store.download(f'item-{item_id}')
+            return store.download(f'item-{item.photo_key or item.id}')
         except ReconnectRequired:
             return redirect(url_for('drive_panel'))
         except (HTTPException, OSError, ValueError, KeyError, TypeError):
@@ -286,6 +313,9 @@ def register(app, current_user, User, ItemDefinition, ItemType, normalize, unloc
             return None
 
     app.extensions['drive_item_photo'] = item_photo
+    app.extensions['drive_item_upload'] = lambda type_id, key, source: upload_item_photo(
+        store, type_id, key, source
+    )
 
     def avatar_key(path):
         return 'avatar-' + digest(path.encode())

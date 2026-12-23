@@ -97,6 +97,49 @@
         };
     }
 
+    // Reuse decoded images across layout updates without caching private files on disk.
+    function clearGrid(grid, icons) {
+        grid.querySelectorAll('.inventory-item, .inventory-ghost').forEach(node => {
+            const img = node.querySelector('.inventory-item__icon');
+            if (img) icons.set(img.getAttribute('src'), img);
+            node.remove();
+        });
+    }
+
+    function renderItemFace(element, item, icons) {
+        element.classList.toggle('is-compact', parseFloat(element.style.width) < 32);
+        const showLabel = () => {
+            element.classList.remove('has-icon');
+            if (item.has_durability && item.str_current <= 0) element.classList.add('is-broken');
+            const durabilityLabel = item.has_durability
+                ? (item.str_current <= 0 ? 'Broken' : `${item.str_current}/${item.max_durability}`)
+                : '—';
+            element.innerHTML = `
+                <div class="inventory-item__label"></div>
+                <div class="inventory-item__meta">${durabilityLabel}</div>
+                ${item.stackable ? `<div class="inventory-item__qty">x${item.amount}</div>` : ''}
+            `;
+            element.querySelector('.inventory-item__label').textContent = item.name;
+        };
+        if (!item.show_icon || !item.image_path) return showLabel();
+        const src = item.image_path + '&original=1';
+        const image = icons.get(src) || new Image();
+        image.alt = '';
+        image.draggable = false;
+        image.className = 'inventory-item__icon';
+        image.onerror = showLabel;
+        element.classList.add('has-icon');
+        if (item.rotated === 1) {
+            image.classList.add('is-rotated');
+            image.style.width = element.style.height;
+            image.style.height = element.style.width;
+        } else {
+            image.style.width = image.style.height = '';
+        }
+        element.appendChild(image);
+        if (!icons.has(src)) image.src = src;
+    }
+
     class LobbyInventory {
         constructor(root) {
             this.root = root;
@@ -126,6 +169,7 @@
             this.detailImage = this.root.querySelector('[data-item-detail-image]');
             this.detailName = this.root.querySelector('[data-item-detail-name]');
             this.detailDescription = this.root.querySelector('[data-item-detail-description]');
+            this.detailStats = this.root.querySelector('[data-item-detail-stats]');
             this.detailAmmo = this.root.querySelector('[data-item-detail-ammo]');
             this.detailActions = this.root.querySelector('[data-item-detail-actions]');
             this.detailSplitField = this.root.querySelector('[data-detail-split]');
@@ -226,6 +270,16 @@
             this.shopStopButton = this.root.querySelector('[data-shop-stop]');
             this.shopCloseButton = this.shopOverlay?.querySelector('[data-shop-close]');
             this.shopDetailImage = this.shopOverlay?.querySelector('[data-shop-detail-image]');
+            const attachEditor = image => {
+                const editor = image?.closest('.item-detail').nextElementSibling;
+                if (!editor?.matches('[data-photo-editor]')) return null;
+                return new window.ItemPhotoEditor(editor, this.lobbyId, async () => {
+                    await this.refreshInventory(this.selectedPlayerId);
+                    if (this.shopActive) await this.refreshShopStatus();
+                });
+            };
+            this.detailEditor = attachEditor(this.detailImage);
+            this.shopEditor = attachEditor(this.shopDetailImage);
             this.shopDetailName = this.shopOverlay?.querySelector('[data-shop-detail-name]');
             this.shopDetailDescription = this.shopOverlay?.querySelector('[data-shop-detail-description]');
             this.shopDetailQty = this.shopOverlay?.querySelector('[data-shop-detail-qty]');
@@ -730,8 +784,9 @@
 
         renderShopGrid() {
             if (!this.shopGrid || !this.shopContainer) return;
+            const icons = new Map();
+            clearGrid(this.shopGrid, icons);
             this.buildGrid(this.shopGrid, this.shopContainer);
-            this.shopGrid.querySelectorAll('.inventory-item, .inventory-ghost').forEach((node) => node.remove());
             this.shopItems.forEach((item) => {
                 if (item.container_id !== this.shopContainer.id) return;
                 if (item.pos_x === null || item.pos_y === null) return;
@@ -740,12 +795,6 @@
                 const element = document.createElement('div');
                 const qualityClass = `inventory-item--quality-${item.quality}`;
                 element.className = `inventory-item inventory-item--${item.type} ${qualityClass}`;
-                if (item.has_durability && item.str_current <= 0) {
-                    element.classList.add('is-broken');
-                }
-                if (item.is_cloth && item.has_durability && item.str_current <= 0) {
-                    element.classList.add('is-broken');
-                }
                 element.dataset.itemId = item.id;
                 element.tabIndex = 0;
                 element.setAttribute('role', 'button');
@@ -754,19 +803,14 @@
                 element.style.top = `${metrics.paddingY + (item.pos_y - 1) * (metrics.height + metrics.gapY)}px`;
                 element.style.width = `${size.w * metrics.width + metrics.gapX * (size.w - 1) - 4}px`;
                 element.style.height = `${size.h * metrics.height + metrics.gapY * (size.h - 1) - 4}px`;
-                const durabilityLabel = item.has_durability
-                    ? (item.str_current <= 0 ? 'Broken' : `${item.str_current}/${item.max_durability}`)
-                    : '—';
-                element.innerHTML = `
-                    <div class="inventory-item__label"></div>
-                    <div class="inventory-item__meta">${durabilityLabel}</div>
-                    ${item.stackable ? `<div class="inventory-item__qty">x${item.amount}</div>` : ''}
-                `;
-                element.querySelector('.inventory-item__label').textContent = item.name;
+                renderItemFace(element, item, icons);
                 element.addEventListener('click', (event) => {
                     event.stopPropagation();
                     this.shopDetailItemId = item.id;
                     this.updateShopDetails(item);
+                });
+                element.addEventListener('keydown', (event) => {
+                    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); element.click(); }
                 });
                 this.shopGrid.appendChild(element);
             });
@@ -780,6 +824,7 @@
 
         updateShopDetails(item) {
             showItemImage(this.shopDetailImage, item);
+            this.shopEditor?.setItem(item);
             if (!this.shopDetailName || !this.shopDetailDescription) return;
             if (!item) {
 
@@ -1029,9 +1074,8 @@
                 this.items.forEach((item) => this.itemPicker.append(new Option(`${item.name} ×${item.amount}`, item.id)));
                 this.itemPicker.value = this.detailItemId || '';
             }
-            this.gridElements.forEach((grid) => {
-                grid.querySelectorAll('.inventory-item, .inventory-ghost').forEach((node) => node.remove());
-            });
+            const icons = new Map();
+            this.gridElements.forEach(grid => clearGrid(grid, icons));
             this.items.forEach((item) => {
                 const grid = this.gridElements.find((el) => el.dataset.containerId === item.container_id);
                 if (!grid || item.pos_x === null || item.pos_y === null) return;
@@ -1040,12 +1084,6 @@
                 const element = document.createElement('div');
                 const qualityClass = `inventory-item--quality-${item.quality}`;
                 element.className = `inventory-item inventory-item--${item.type} ${qualityClass}`;
-                if (item.has_durability && item.str_current <= 0) {
-                    element.classList.add('is-broken');
-                }
-                if (item.is_cloth && item.has_durability && item.str_current <= 0) {
-                    element.classList.add('is-broken');
-                }
                 element.dataset.itemId = item.id;
                 element.tabIndex = 0;
                 element.setAttribute('role', 'button');
@@ -1056,15 +1094,7 @@
                 element.style.top = `${metrics.paddingY + (item.pos_y - 1) * (metrics.height + metrics.gapY)}px`;
                 element.style.width = `${size.w * metrics.width + metrics.gapX * (size.w - 1) - 4}px`;
                 element.style.height = `${size.h * metrics.height + metrics.gapY * (size.h - 1) - 4}px`;
-                const durabilityLabel = item.has_durability
-                    ? (item.str_current <= 0 ? 'Broken' : `${item.str_current}/${item.max_durability}`)
-                    : '—';
-                element.innerHTML = `
-                    <div class="inventory-item__label"></div>
-                    <div class="inventory-item__meta">${durabilityLabel}</div>
-                    ${item.stackable ? `<div class="inventory-item__qty">x${item.amount}</div>` : ''}
-                `;
-                element.querySelector('.inventory-item__label').textContent = item.name;
+                renderItemFace(element, item, icons);
                 if (this.permissions.can_edit) {
                     element.addEventListener('pointerdown', (event) => this.startDrag(event, item));
                     element.addEventListener('contextmenu', (event) => this.openContextMenu(event, item));
@@ -1969,6 +1999,14 @@
 
         updateDetailsPanel(item) {
             showItemImage(this.detailImage, item);
+            this.detailEditor?.setItem(item);
+            if (this.detailStats) {
+                const stats = [];
+                if (item?.stackable) stats.push(`Кількість: ${item.amount}`);
+                if (item?.has_durability) stats.push(`Міцність: ${item.str_current}/${item.max_durability}`);
+                this.detailStats.textContent = stats.join(' · ');
+                this.detailStats.classList.toggle('is-hidden', !stats.length);
+            }
             if (this.moveForm) {
                 this.moveForm.classList.toggle('is-hidden', !item || !this.permissions.can_edit);
                 if (item) {
@@ -3357,6 +3395,7 @@
 
         initializeAdminTabs();
         root.querySelectorAll('[data-master-create]').forEach((form) => {
+            const photoEditor = new window.ItemPhotoEditor(form.querySelector('[data-photo-editor]'), lobbyId);
             const issueButton = form.querySelector('[data-create-submit]');
             const randomButton = form.querySelector('[data-random-durability]');
             const durabilityInput = form.querySelector('input[id^="item_durability_current_"]');
@@ -3472,10 +3511,8 @@
                 payload.append('issue_to', issueTo || '');
 
 
-                const response = await fetch('/api/master/item_template/create', {
-                    method: 'POST',
-                    body: payload,
-                });
+                const response = await photoEditor.send('/api/master/item_template/create', payload, issueButton);
+                if (!response) return;
                 if (response.ok) {
                     await controller.refreshInventory(controller.selectedPlayerId);
                     form.reset();
@@ -3792,6 +3829,7 @@
         root.querySelectorAll('[data-master-settings]').forEach((form) => {
             if (form.dataset.settingsBound) return;
             form.dataset.settingsBound = 'true';
+            const photoEditor = new window.ItemPhotoEditor(form.querySelector('[data-photo-editor]'), lobbyId);
             const searchInput = form.querySelector('[data-template-search]');
             const resultsBox = form.querySelector('[data-template-results]');
             const searchIdInput = form.querySelector('[data-template-search-id]');
@@ -3832,7 +3870,7 @@
             };
             const applyTemplate = (template) => {
                 if (!template) return;
-                console.debug('[Settings] Template payload', template);
+                photoEditor.setItem(template, true);
                 if (originalIdInput) originalIdInput.value = `${template.id}`;
                 if (templateIdInput) templateIdInput.value = `${template.id}`;
                 if (nameInput) nameInput.value = template.name || '';
@@ -4037,11 +4075,8 @@
                     if (statusLine) statusLine.textContent = 'Fast slot width and height must be at least 1 for belts.';
                     return;
                 }
-                const response = await fetch('/api/master/item_template/update', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload),
-                });
+                const response = await photoEditor.send('/api/master/item_template/update', payload, saveButton);
+                if (!response) return;
                 const responsePayload = await response.json().catch(() => ({}));
                 if (response.ok) {
                     if (statusLine) {
@@ -4049,7 +4084,9 @@
                             ? 'Шаблон збережено. Частину предметів не вдалося розмістити.'
                             : 'Шаблон збережено.';
                     }
-                    if (originalIdInput) originalIdInput.value = `${responsePayload.template_id || newId}`;
+                    photoEditor.id = responsePayload.template_id || newId;
+                    if (originalIdInput) originalIdInput.value = `${photoEditor.id}`;
+                    if (controller.shopActive) await controller.refreshShopStatus();
                     await controller.refreshInventory(controller.selectedPlayerId);
                     return;
                 }

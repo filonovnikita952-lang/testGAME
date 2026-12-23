@@ -5,6 +5,31 @@
 {% block page_class %}page--lobby{% endblock %}
 
 {% block content %}
+{% macro item_photo_editor(standalone=false) %}
+<fieldset class="item-photo-editor" data-photo-editor data-csrf="{{ item_photo_csrf() }}" {% if standalone %}hidden{% endif %}>
+    <legend>Фото предмета · Google Drive</legend>
+    <div class="photo-fields">
+        <label>Фото<input type="file" accept="image/png,image/jpeg,image/webp" data-photo-file></label>
+        <label>Іконка<select data-photo-icon>
+            <option value="0" selected>Ні</option>
+            <option value="1">Так</option>
+        </select></label>
+    </div>
+    <small>Для всіх екземплярів шаблону. «Так» замінює назву в сітці зображенням.</small>
+    {% if not item_drive_enabled %}<small>Для завантаження фото адміністратору потрібно підключити Google Drive.</small>{% endif %}
+    <button type="button" class="button ghost" data-photo-current hidden>Кадрувати наявне фото</button>
+    <div data-photo-crop hidden>
+        <canvas aria-label="Попередній перегляд фото"></canvas>
+        <label>Масштаб<input type="range" min="1" max="4" value="1" step="0.01" data-photo-zoom></label>
+        <label>По горизонталі<input type="range" min="-100" max="100" value="0" data-photo-x></label>
+        <label>По вертикалі<input type="range" min="-100" max="100" value="0" data-photo-y></label>
+        <button type="button" class="button ghost" data-photo-center>По центру</button>
+        <button type="button" class="button ghost" data-photo-discard>Скасувати вибір фото</button>
+    </div>
+    {% if standalone %}<button type="button" class="button" data-photo-save>Зберегти фото й режим іконки</button>{% endif %}
+    <span role="status" data-photo-status></span>
+</fieldset>
+{% endmacro %}
 {% macro photo_button(kind) %}
 <button type="button" class="item-photo" hidden aria-haspopup="dialog">
     <img data-{{ kind }}-detail-image alt="">
@@ -889,6 +914,7 @@
                                                                             <label for="item_issue_self_{{ membership.lobby.id }}">Issue to me now</label>
                                                                             <input type="checkbox" id="item_issue_self_{{ membership.lobby.id }}" data-issue-self>
                                                                         </div>
+                                                                        {{ item_photo_editor() }}
                                                                         <button type="button" class="button" data-create-submit>Створити шаблон</button>
                                                                     </form>
                                                                 </div>
@@ -1142,6 +1168,7 @@
                                                                                 <input type="number" id="setting_template_fast_h_{{ membership.lobby.id }}" min="0" value="0" data-template-fast-h>
                                                                             </div>
                                                                         </div>
+                                                                        {{ item_photo_editor() }}
                                                                         <button type="button" class="button" data-template-save>Зберегти</button>
                                                                         <p class="muted" data-template-status></p>
                                                                     </form>
@@ -1210,10 +1237,12 @@
                                                     <strong class="item-detail__name" data-item-detail-name>Оберіть предмет</strong>
                                                     <p class="muted item-detail__description" data-item-detail-description></p>
                                                     <div class="item-detail__meta" data-item-detail-meta>
+                                                        <span class="item-detail__meta-item is-hidden" data-item-detail-stats></span>
                                                         <span class="item-detail__meta-item is-hidden" data-item-detail-ammo></span>
                                                     </div>
                                                 </div>
                                             </div>
+                                            {% if is_master_user %}{{ item_photo_editor(true) }}{% endif %}
                                             <div class="item-detail__actions is-hidden" data-item-detail-actions>
                                                 <button class="button ghost" type="button" data-detail-action="equip">Спорядити</button>
                                                 <button class="button ghost" type="button" data-detail-action="transfer">Передати</button>
@@ -1394,6 +1423,7 @@
                                                 </div>
                                             </div>
                                         </div>
+                                        {% if is_master_user %}{{ item_photo_editor(true) }}{% endif %}
                                     </div>
                                 </div>
                             </div>
@@ -1452,7 +1482,8 @@
     window.LOBBY_INVENTORIES = {{ inventory_payloads | tojson }};
     window.LOBBY_TRANSFER_PLAYERS = {{ transfer_players | tojson }};
 </script>
-<script src="{{ url_for('static', filename='inventory.js', v='photos-2') }}" defer></script>
+<script src="{{ url_for('static', filename='item_photos.js', v='1') }}" defer></script>
+<script src="{{ url_for('static', filename='inventory.js', v='photos-3') }}" defer></script>
 <script src="{{ url_for('static', filename='skill_check_rules.js', v='20261207') }}" defer></script>
 <script src="{{ url_for('static', filename='lobby.js', v='profiles-kick-20261217') }}" defer></script>
 {% endblock %}
