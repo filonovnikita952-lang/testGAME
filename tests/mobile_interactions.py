@@ -19,6 +19,7 @@ with sync_playwright() as p:
  page.locator('.header__menu-button').tap();assert page.locator('#site-navigation').is_visible()
  page.locator('#site-navigation a').first.focus();page.keyboard.press('Escape');assert not page.locator('#site-navigation').is_visible()
  assert page.locator('.header__menu-button').evaluate('(e)=>e===document.activeElement')
+ page.locator('button[data-view=gear]').tap()
  page.locator('[data-touch-item-picker]').select_option('1')
  assert page.locator('[data-item-detail-name]').inner_text()=='Дуже довга назва предмета для пригод'
  assert not page.locator('[data-detail-action="equip"]').is_visible()
@@ -52,6 +53,7 @@ with sync_playwright() as p:
  toggle.tap();assert not form.is_visible();toggle.tap();assert form.is_visible()
  assert page.locator('[data-container-id="equip_belt"]').is_visible()
  assert page.locator('[data-bag-grid-list] .tetris-grid').count()>0
+ page.locator('button[data-view=party]').tap()
  # Chat form remains usable with a short viewport simulating the keyboard.
  page.set_viewport_size({'width':375,'height':390})
  inp=page.locator('.lobby-chat__form input');inp.fill('Mobile smoke message')
@@ -70,6 +72,7 @@ with sync_playwright() as p:
  desktop=b.new_context(viewport={'width':1440,'height':900},reduced_motion='reduce')
  desktop.add_cookies([{'name':'session','value':cookie,'url':'http://127.0.0.1:5002'}])
  d=desktop.new_page();d.goto('http://127.0.0.1:5002/Lobby')
+ d.locator('button[data-view=gear]').click()
  marker=d.locator('.tetris-grid[data-container-id="hands"] [data-item-id="1"]')
  origin=marker.bounding_box();grid=d.locator('.tetris-grid[data-container-id="hands"]').bounding_box()
  d.mouse.move(origin['x']+origin['width']/2,origin['y']+origin['height']/2)

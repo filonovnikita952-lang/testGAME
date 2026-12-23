@@ -5,6 +5,16 @@
 {% block page_class %}page--lobby{% endblock %}
 
 {% block content %}
+{% macro photo_button(kind) %}
+<button type="button" class="item-photo" hidden aria-haspopup="dialog">
+    <img data-{{ kind }}-detail-image alt="">
+    <span>Переглянути зображення ↗</span>
+</button>
+{% endmacro %}
+<dialog class="photo-viewer" aria-labelledby="photo-title">
+    <form method="dialog"><strong id="photo-title"></strong><button class="button ghost">Закрити ×</button></form>
+    <img alt="">
+</dialog>
 <section class="lobby-shell">
     {% if not member_lobbies %}
         <header class="lobby-hero">
@@ -46,6 +56,12 @@
             {% set is_master_user = user.is_admin or membership.role == 'master' or membership.lobby.admin_id == user.id %}
             <section class="lobby-room">
                 <div class="lobby-room__surface workspace">
+                    <div class="room-views" role="group" aria-label="Розділи лобі" hidden>
+                        <strong>{{ membership.lobby.name }}</strong>
+                        <button type="button" data-view="party">Команда й персонаж</button>
+                        <button type="button" data-view="gear">Інвентар і спорядження</button>
+                        <button type="button" data-view="all">Усі панелі</button>
+                    </div>
                     <div class="lobby-room__grid lobby-room__grid--four">
                         <aside class="lobby-column lobby-column--info lobby-roster">
                             <div class="lobby-roster__header">
@@ -116,7 +132,7 @@
                                             <details class="roster-card" data-player-id="{{ member.user.id }}" data-player-name="{{ member.user.nickname }}">
                                                 <summary class="roster-card__summary">
                                                     {% if member.user.userImage %}
-                                                        <img src="{{ url_for('static', filename=static_path(member.user.userImage)) }}" alt="avatar" class="avatar avatar--mini {% if is_user_online(member.user) %}avatar--online{% else %}avatar--offline{% endif %}">
+                                                        <img src="{{ avatar_url(member.user.userImage) }}" alt="avatar" class="avatar avatar--mini {% if is_user_online(member.user) %}avatar--online{% else %}avatar--offline{% endif %}">
                                                     {% else %}
                                                         <img src="/static/images/default_avatar.png" alt="Аватар" class="avatar avatar--mini {% if is_user_online(member.user) %}avatar--online{% else %}avatar--offline{% endif %}">
                                                     {% endif %}
@@ -130,7 +146,7 @@
                                                     <p class="muted">{{ member.user.description or 'Опис ще не додано.' }}</p>
                                                     <div class="roster-card__actions">
                                                         <a class="button ghost" href="{{ url_for('public_profile', user_id=member.user_id) }}">Профіль</a>
-                                                        <button class="button ghost" type="button" data-action="view-inventory">Інвентар</button>
+                                                        {% if is_master_user or membership.role == "spectator" or member.user_id == user.id %}<button class="button ghost" type="button" data-action="view-inventory">Інвентар</button>{% endif %}
                                                         <button class="button ghost" type="button" data-action="send-item">Передати</button>
                                                         <button class="button ghost" type="button" data-action="ping">Пінг</button>
                                                     </div>
@@ -303,7 +319,7 @@
                                             <div class="inventory-panel panel-secondary lobby-panel dra-card">
                                                 <div class="character-frame">
                                                     {% if user.userImage %}
-                                                        <img src="{{ url_for('static', filename=static_path(user.userImage)) }}" alt="Персонаж" class="character-frame__image">
+                                                        <img src="{{ avatar_url(user.userImage) }}" alt="Персонаж" class="character-frame__image">
                                                     {% else %}
                                                         <img src="/static/images/default_avatar.png" alt="Персонаж" class="character-frame__image">
                                                     {% endif %}
@@ -1182,12 +1198,13 @@
                                                 class="panel-toggle-button"
                                                 data-panel-toggle
                                                 aria-expanded="true"
-                                                aria-controls="item-detail-body"
+                                                aria-controls="item-detail-body-{{ membership.lobby.id }}"
                                                 aria-label="Toggle item details"
                                             >▾</button>
                                         </div>
-                                        <div class="panel-body" id="item-detail-body" data-panel-body>
-                                            <div class="item-detail">
+                                        <div class="panel-body" id="item-detail-body-{{ membership.lobby.id }}" data-panel-body>
+                                            <div class="item-detail" data-photo>
+                                                {{ photo_button("item") }}
 
                                                 <div class="item-detail__content">
                                                     <strong class="item-detail__name" data-item-detail-name>Оберіть предмет</strong>
@@ -1365,7 +1382,8 @@
                                         <div class="panel-header">
                                             <span class="panel-title">Деталі предмета</span>
                                         </div>
-                                        <div class="item-detail">
+                                        <div class="item-detail" data-photo>
+                                                {{ photo_button("shop") }}
 
                                             <div class="item-detail__content">
                                                 <strong class="item-detail__name" data-shop-detail-name>Оберіть предмет</strong>
@@ -1434,7 +1452,7 @@
     window.LOBBY_INVENTORIES = {{ inventory_payloads | tojson }};
     window.LOBBY_TRANSFER_PLAYERS = {{ transfer_players | tojson }};
 </script>
-<script src="{{ url_for('static', filename='inventory.js', v='roster-toggle-20261217') }}" defer></script>
+<script src="{{ url_for('static', filename='inventory.js', v='photos-2') }}" defer></script>
 <script src="{{ url_for('static', filename='skill_check_rules.js', v='20261207') }}" defer></script>
 <script src="{{ url_for('static', filename='lobby.js', v='profiles-kick-20261217') }}" defer></script>
 {% endblock %}

@@ -4,7 +4,7 @@
 {% block content %}
 <section class="glass-panel profile public-profile">
     <div class="profile__avatar">
-        <img src="{{ url_for('static', filename=static_path(account.userImage)) if account.userImage else url_for('static', filename='images/default_avatar.png') }}"
+        <img src="{{ avatar_url(account.userImage) if account.userImage else url_for('static', filename='images/default_avatar.png') }}"
              alt="Аватар {{ account.nickname }}" class="avatar avatar--large">
     </div>
     <div class="profile__info">

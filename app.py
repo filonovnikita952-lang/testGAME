@@ -21,10 +21,11 @@ from collections import defaultdict, deque
 from email.message import EmailMessage
 from threading import Lock
 import time
+from pathlib import Path
 from typing import Optional
 from uuid import uuid4
 
-from flask import Flask, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, abort, send_file, flash, jsonify, redirect, render_template, request, session, url_for
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import inspect, text, func, Index
 from sqlalchemy.orm import synonym, selectinload, joinedload, load_only
@@ -1456,6 +1457,11 @@ def normalize_static_path(path: Optional[str]) -> Optional[str]:
     return path
 
 
+@app.template_global()
+def avatar_url(path):
+    return url_for('static', filename=normalize_static_path(path))
+
+
 @app.context_processor
 def inject_helpers():
     return {
@@ -1562,6 +1568,11 @@ def validate_avatar_upload(file) -> Optional[str]:
     if size > MAX_AVATAR_SIZE_BYTES:
         return 'Файл завеликий. Максимум 2MB.'
     return None
+
+
+def clear_admin_session():
+    for key in (ADMIN_PANEL_UNLOCK_SESSION_KEY, 'drive_state', 'drive_csrf'):
+        session.pop(key, None)
 
 
 def current_user() -> Optional[User]:
@@ -3073,7 +3084,7 @@ def get_bag_instance(owner_id: int, bag_id: int) -> Optional[ItemInstance]:
         return None
     if bag_instance.container_i not in EQUIPMENT_GRIDS:
         return None
-    if not bag_instance.definition.is_cloth:
+    if not bag_instance.definition or not bag_instance.definition.is_cloth:
         return None
     if not bag_instance.definition.bag_width or not bag_instance.definition.bag_height:
         return None
@@ -3090,7 +3101,7 @@ def container_size(container_id: str) -> Optional[tuple[int, int]]:
             return None
         if belt_instance.container_i != 'equip_belt':
             return None
-        if not belt_instance.definition.item_type or belt_instance.definition.item_type.name != 'belt':
+        if not belt_instance.definition or not belt_instance.definition.item_type or belt_instance.definition.item_type.name != 'belt':
             return None
         fast_w = belt_instance.definition.fast_w or 0
         fast_h = belt_instance.definition.fast_h or 0
@@ -3159,6 +3170,7 @@ def shop_container_definition(owner_id: int, container_id: str) -> Optional[dict
             not belt_instance
             or belt_instance.owner_id != owner_id
             or belt_instance.container_i != 'equip_belt'
+            or not belt_instance.definition
             or not belt_instance.definition.item_type
             or belt_instance.definition.item_type.name != 'belt'
         ):
@@ -3204,14 +3216,14 @@ def build_instance_payload(
         'name': instance.custom_name or definition.name,
         'base_name': definition.name,
         'custom_name': instance.custom_name,
-        'type': definition.item_type.name,
+        'type': definition.item_type.name if definition.item_type else 'misc',
         'type_id': definition.type_id,
         'quality': definition.quality,
         'grade': definition.grade,
         'grade_label': grade_label(definition.grade),
         'description': definition.description,
         'custom_description': visible_custom_description,
-        'image_path': None,
+        'image_path': f'/api/items/{instance.id}/photo?lobby_id={lobby_id or 0}',
         'is_cloth': bool(definition.is_cloth),
         'size': {'w': definition.w, 'h': definition.h},
         'rotatable': True,
@@ -3255,6 +3267,12 @@ def build_inventory_payload(
     membership = get_membership(user, lobby_id)
     viewer = viewer or user
     instances = ItemInstance.query.options(joinedload(ItemInstance.definition).joinedload(ItemDefinition.item_type)).filter_by(owner_id=user.id).all()
+    # Legacy SQLite databases can contain dangling definition IDs.
+    # Preserve these rows for repair without attempting to place or serialize them.
+    missing = [row.id for row in instances if row.definition is None]
+    if missing:
+        app.logger.warning('Inventory user=%s missing definitions for instances=%s', user.id, missing)
+        instances = [row for row in instances if row.definition is not None]
     dirty_instances = False
     for instance in instances:
         container_id = instance.container_i or 'hands'
@@ -3480,7 +3498,7 @@ def is_container_allowed(
             return False, 'invalid_belt'
         if belt_instance.container_i != 'equip_belt':
             return False, 'invalid_belt'
-        if not belt_instance.definition.item_type or belt_instance.definition.item_type.name != 'belt':
+        if not belt_instance.definition or not belt_instance.definition.item_type or belt_instance.definition.item_type.name != 'belt':
             return False, 'invalid_belt'
         fast_w = belt_instance.definition.fast_w or 0
         fast_h = belt_instance.definition.fast_h or 0
@@ -3495,7 +3513,7 @@ def is_container_allowed(
         return True, ''
     if container_id in EQUIPMENT_GRIDS or container_id in SPECIAL_GRIDS:
         allowed_types = CONTAINER_ALLOWED_TYPES.get(container_id)
-        if allowed_types and instance.definition.item_type.name not in allowed_types:
+        if allowed_types and (not instance.definition.item_type or instance.definition.item_type.name not in allowed_types):
             return False, 'type_mismatch'
         return True, ''
     return False, 'invalid_container'
@@ -3519,7 +3537,7 @@ def can_place_item(
         return False, 'out_of_bounds'
     occupied = set()
     for other in get_container_items(instance.owner_id, container_id, exclude_id=instance.id):
-        if other.pos_x is None or other.pos_y is None:
+        if other.definition is None or other.pos_x is None or other.pos_y is None:
             continue
         other_rotated = normalize_rotation_value(other.rotated)
         other_w, other_h = item_dimensions(other.definition, other_rotated)
@@ -3591,7 +3609,9 @@ def index():
 
 @app.route('/profile/<int:user_id>')
 def public_profile(user_id: int):
-    account = db.get_or_404(User, user_id)
+    account = User.query.filter_by(id=user_id).first()
+    if account is None:
+        abort(404)
     return render_template('public_profile.html', user=current_user(), account=account)
 
 
@@ -3667,6 +3687,7 @@ def update_profile_avatar():
         return redirect(url_for('profile'))
 
     safe_delete_avatar_if_orphan(old_avatar, excluding_user_id=user.id)
+    mirror_avatar(avatar_path)
     flash('Аватар успішно оновлено.', 'success')
     return redirect(url_for('profile'))
 
@@ -3831,6 +3852,7 @@ def signup_verify_api():
     if not new_user:
         return jsonify({'ok': False, 'message': GENERIC_SIGNUP_VERIFY_ERROR}), 400
 
+    clear_admin_session()
     session['user_id'] = new_user.id
     new_user.is_online = True
     new_user.last_seen = datetime.utcnow()
@@ -3914,6 +3936,7 @@ def sign_up_verify():
 
         session.pop('pending_email', None)
         session.pop('pending_nickname', None)
+        clear_admin_session()
         session['user_id'] = new_user.id
         new_user.is_online = True
         new_user.last_seen = datetime.utcnow()
@@ -3961,6 +3984,7 @@ def log_in():
 
         user = User.query.filter_by(email=email).first()
         if user and user.status == 'ACTIVE' and check_password_hash(user.password, password):
+            clear_admin_session()
             session['user_id'] = user.id
             user.is_online = True
             user.last_seen = datetime.utcnow()
@@ -3980,6 +4004,7 @@ def log_out():
         user.is_online = False
         user.last_seen = datetime.utcnow()
         db.session.commit()
+    clear_admin_session()
     session.pop('user_id', None)
     flash('Ви вийшли з акаунту.', 'info')
     return redirect(url_for('index'))
@@ -5008,6 +5033,46 @@ def rules_card_move(card_id: int):
     return jsonify([serialize_rule_card(item) for item in cards])
 
 
+def local_item_photo(path):
+    relative = normalize_user_image_path(path)
+    if (not relative or not relative.startswith(('images/', 'uploads/'))
+            or '..' in Path(relative).parts):
+        return None
+    root = Path(app.static_folder).resolve()
+    try:
+        file = (root / relative).resolve()
+        if (file.is_relative_to(root) and file.suffix.lower() in ALLOWED_IMAGE_EXTENSIONS
+                and file.is_file()):
+            return send_file(file, conditional=False)
+    except (OSError, ValueError, RuntimeError):
+        pass
+    return None
+
+
+@app.get('/api/items/<int:instance_id>/photo')
+def item_photo(instance_id):
+    viewer = current_user()
+    if not viewer:
+        abort(401)
+    item = ItemInstance.query.filter_by(id=instance_id).first()
+    if not item or not item.definition:
+        abort(404)
+    lobby_id = request.args.get('lobby_id', type=int) or None
+    shop = ACTIVE_SHOPS.get(lobby_id)
+    in_shop = (shop and shop.owner_id == item.owner_id and shop.container_id == item.container_i
+               and get_membership(viewer, lobby_id) and shop_container_definition(shop.owner_id, shop.container_id))
+    if not in_shop and not can_view_inventory(viewer, item.owner_id, lobby_id):
+        abort(403)
+    download = app.extensions.get('drive_item_photo')
+    response = download(item.template_id) if download else None
+    if response is None:
+        response = local_item_photo(item.definition.image_path)
+    if response is None:
+        response = redirect(url_for('static', filename='images/item-placeholder.svg'))
+    response.headers.update({'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
+    return response
+
+
 @app.route('/api/inventory/<int:user_id>')
 def inventory_api(user_id: int):
     user = require_user()
@@ -5137,7 +5202,7 @@ def lobby_shop_status(lobby_id: int):
         owner_id=shop.owner_id,
         container_i=shop.container_id,
     ).all()
-    items_payload = [build_instance_payload(instance, user, lobby_id) for instance in instances]
+    items_payload = [build_instance_payload(instance, user, lobby_id) for instance in instances if instance.definition]
     return jsonify({
         'active': True,
         'container_id': shop.container_id,
@@ -5326,6 +5391,8 @@ def preferred_container_ids(owner_id: int) -> list[str]:
     fast_instances = []
     for instance in instances:
         definition = instance.definition
+        if definition is None:
+            continue
         if (
             instance.container_i in EQUIPMENT_GRIDS
             and definition.is_cloth
@@ -7438,6 +7505,10 @@ def update_item_template_image(template_id: int):
         return jsonify({'error': 'not_found'}), 404
     return jsonify({'error': 'content_images_disabled'}), 410
 
+
+from drive_photos import register as register_drive
+mirror_avatar = register_drive(app, current_user, User, ItemDefinition, ItemType,
+                               normalize_static_path, ADMIN_PANEL_UNLOCK_SESSION_KEY)
 
 from skill_import import register as register_skill_import
 register_skill_import(app, globals())

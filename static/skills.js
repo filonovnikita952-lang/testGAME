@@ -60,28 +60,6 @@ function formatOptionalSeconds(value) {
     return `${value} с.`;
 }
 
-function buildTooltipText(skill) {
-    const lines = [
-        skill.name || 'Навичка',
-        `Рівень контролю Кі: ${skill.level_key}`,
-        `Вартість: ${skill.cost_int !== null && skill.cost_int !== undefined ? skill.cost_int : '-'}`,
-        `Тип: ${abilityTypeLabels[skill.ability_type] || 'Пасивна'}`,
-        `Дистанція: ${formatDistance(skill)}`,
-        `Компоненти: ${skill.components ? skill.components : '-'}`,
-        `Час активації: ${formatOptionalSeconds(skill.cast_time_seconds)}`,
-        `Тривалість: ${formatOptionalSeconds(skill.duration_seconds)}`,
-    ];
-    if (Array.isArray(skill.requirements) && skill.requirements.length) {
-        skill.requirements.forEach((req) => {
-            if (req.req_value) {
-                lines.push(`Вимоги: ${req.req_value}`);
-            }
-        });
-    }
-    lines.push(skill.description ? skill.description : '-');
-    return lines.join('\n');
-}
-
 function createDetailRow(label, value) {
     const wrapper = document.createElement('div');
     const term = document.createElement('dt');
@@ -180,33 +158,63 @@ function renderSkillDetail(skill) {
     }
 }
 
-function showTooltip(event, skill) {
-    if (!tooltipEl) {
-        return;
-    }
-    tooltipEl.textContent = buildTooltipText(skill);
-    tooltipEl.style.opacity = '1';
+let tipAnchor = null;
+if (tooltipEl) document.body.append(tooltipEl);
+
+function showTooltip(button, skill) {
+    if (!tooltipEl) return;
+    hideTooltip();
+    tipAnchor = button;
+    const title = document.createElement('strong');
+    title.textContent = skill.name || skill.level_key;
+    tooltipEl.replaceChildren(title, document.createTextNode(skill.description || 'Опис відсутній.'));
+    tooltipEl.scrollTop = 0;
     tooltipEl.setAttribute('aria-hidden', 'false');
-    positionTooltip(event);
+    button.setAttribute('aria-describedby', tooltipEl.id);
+    positionTooltip();
 }
 
-function positionTooltip(event) {
-    if (!tooltipEl) {
-        return;
-    }
-    const offset = 16;
-    const { pageX, pageY } = event;
-    tooltipEl.style.left = `${pageX + offset}px`;
-    tooltipEl.style.top = `${pageY + offset}px`;
+function positionTooltip() {
+    if (!tipAnchor) return;
+    const box = tipAnchor.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const width = viewport?.width ?? document.documentElement.clientWidth;
+    const height = viewport?.height ?? window.innerHeight;
+    const x = viewport?.offsetLeft || 0;
+    const y = viewport?.offsetTop || 0;
+    const gap = 10;
+    tooltipEl.style.maxWidth = Math.min(400, width - 2 * gap) + 'px';
+    tooltipEl.style.maxHeight = height - 2 * gap + 'px';
+    const tip = tooltipEl.getBoundingClientRect();
+    const left = box.left + (box.width - tip.width) / 2;
+    const top = box.bottom + tip.height + 2 * gap <= y + height
+        ? box.bottom + gap : box.top - tip.height - gap;
+    tooltipEl.style.left = Math.max(x + gap, Math.min(left, x + width - tip.width - gap)) + 'px';
+    tooltipEl.style.top = Math.max(y + gap, Math.min(top, y + height - tip.height - gap)) + 'px';
 }
 
 function hideTooltip() {
-    if (!tooltipEl) {
-        return;
-    }
-    tooltipEl.style.opacity = '0';
-    tooltipEl.setAttribute('aria-hidden', 'true');
+    tipAnchor?.removeAttribute('aria-describedby');
+    tipAnchor = null;
+    tooltipEl?.setAttribute('aria-hidden', 'true');
 }
+
+window.addEventListener('resize', positionTooltip);
+window.visualViewport?.addEventListener('resize', positionTooltip);
+window.addEventListener('scroll', event => {
+    if (event.target !== tooltipEl && tipAnchor) {
+        const box = tipAnchor.getBoundingClientRect();
+        if (box.bottom < 0 || box.top > window.innerHeight) hideTooltip();
+        else positionTooltip();
+    }
+}, true);
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') hideTooltip();
+    if (tipAnchor && tooltipEl.scrollHeight > tooltipEl.clientHeight && ['PageUp', 'PageDown'].includes(event.key)) {
+        event.preventDefault();
+        tooltipEl.scrollTop += (event.key === 'PageUp' ? -1 : 1) * tooltipEl.clientHeight * .8;
+    }
+});
 
 function renderTabs() {
     if (!treeData || !tabsEl) {
@@ -217,11 +225,13 @@ function renderTabs() {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = `skill-tab ${index === currentCategoryIndex ? 'is-active' : ''}`;
+        button.setAttribute('aria-pressed', String(index === currentCategoryIndex));
         button.textContent = category.name;
         button.addEventListener('click', () => {
             currentCategoryIndex = index;
             currentSubclassIndex = 0;
             renderAll();
+            tabsEl.children[index].focus({preventScroll: true});
         });
         tabsEl.appendChild(button);
     });
@@ -240,16 +250,19 @@ function renderSubclasses() {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = `skill-subclass ${index === currentSubclassIndex ? 'is-active' : ''}`;
+        button.setAttribute('aria-pressed', String(index === currentSubclassIndex));
         button.textContent = subclass.name;
         button.addEventListener('click', () => {
             currentSubclassIndex = index;
             renderAll();
+            subclassesEl.children[index].focus({preventScroll: true});
         });
         subclassesEl.appendChild(button);
     });
 }
 
 function renderGrid() {
+    hideTooltip();
     if (!treeData || !gridEl) {
         return;
     }
@@ -287,6 +300,7 @@ function renderGrid() {
             if (skill.id && activeSkillIds.has(skill.id)) {
                 button.classList.add('skill-node--active');
             }
+            if (skill === lastSelectedSkill) button.classList.add('is-selected');
             button.dataset.skillId = skill.id || '';
             button.dataset.levelKey = skill.level_key;
             const label = skill.id && skill.name ? skill.name : skill.level_key;
@@ -298,12 +312,14 @@ function renderGrid() {
             button.appendChild(holdIndicator);
             button.appendChild(labelSpan);
 
-            button.addEventListener('mouseenter', (event) => {
-                showTooltip(event, skill);
+            button.setAttribute('aria-pressed', String(activeSkillIds.has(skill.id)));
+            button.addEventListener('pointerenter', event => {
+                if (event.pointerType !== 'touch') showTooltip(button, skill);
             });
-            button.addEventListener('mousemove', positionTooltip);
-            button.addEventListener('mouseleave', hideTooltip);
-            button.addEventListener('focus', (event) => showTooltip(event, skill));
+            button.addEventListener('pointerleave', hideTooltip);
+            button.addEventListener('focus', () => {
+                if (button.matches(':focus-visible')) showTooltip(button, skill);
+            });
             button.addEventListener('blur', hideTooltip);
 
             let holdTimer = null;
@@ -321,14 +337,18 @@ function renderGrid() {
             };
 
             button.addEventListener('click', () => {
+                hideTooltip();
                 lastSelectedSkill = skill;
                 renderSkillDetail(skill);
+                gridEl.querySelector('.is-selected')?.classList.remove('is-selected');
+                button.classList.add('is-selected');
+                if (window.matchMedia('(max-width: 900px)').matches) {
+                    detailEl.focus();
+                    detailEl.scrollIntoView({block: 'start'});
+                }
             });
 
-            button.addEventListener('pointerdown', (event) => {
-                if (event.button !== 0) {
-                    return;
-                }
+            const beginHold = (event) => {
                 if (!skill.id || !skill.is_enabled) {
                     return;
                 }
@@ -343,7 +363,18 @@ function renderGrid() {
                     await toggleSkill(skill.id, !isActive);
                     clearHold();
                 }, HOLD_DURATION_MS);
+            };
+            button.addEventListener('pointerdown', event => {
+                if (event.button === 0) beginHold(event);
             });
+            button.addEventListener('keydown', event => {
+                if (event.key === ' ' && !event.repeat) beginHold(event);
+                if (event.key === 'Escape') clearHold();
+            });
+            button.addEventListener('keyup', event => {
+                if (event.key === ' ') clearHold();
+            });
+            button.addEventListener('blur', clearHold);
 
             button.addEventListener('pointerup', (event) => {
                 if (event.button !== 0) {
@@ -397,7 +428,10 @@ async function toggleSkill(skillId, isActive) {
         if (Array.isArray(payload.active_skill_ids)) {
             payload.active_skill_ids.forEach((id) => activeSkillIds.add(id));
         }
+        const keyboard = document.activeElement?.dataset.skillId === String(skillId);
         renderGrid();
+        if (lastSelectedSkill) renderSkillDetail(lastSelectedSkill);
+        if (keyboard) gridEl.querySelector(`[data-skill-id="${skillId}"]`)?.focus({preventScroll: true});
     } catch (error) {
         showHint('Помилка мережі.');
     }

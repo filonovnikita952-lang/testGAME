@@ -19,6 +19,7 @@
     matchMedia('(max-width: 860px)').addEventListener('change', () => setOpen(false));
     // Keep keyboard navigation inside an open transfer/shop dialog.
     document.addEventListener('keydown', (event) => {
+        if (document.querySelector('.photo-viewer[open]')) return;
         const overlay = document.querySelector('.transfer-modal.is-open, .shop-overlay.is-open');
         const dialog = overlay?.querySelector('[role="dialog"]');
         if (!dialog) return;
