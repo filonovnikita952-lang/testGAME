@@ -22,7 +22,7 @@
     <link rel="icon" type="image/png" href="/static/images/logo35.png">
     <link rel="stylesheet" href="/static/style.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='responsive.css', v='roster-toggle-20261217') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css', v='skills-3') }}">
     <script src="{{ url_for('static', filename='navigation.js', v='photo-202612') }}" defer></script>
     <title>{% block title %}DRA | Digital RPG Assistant{% endblock %}</title>
 </head>
@@ -41,9 +41,9 @@
         <a href="{{ url_for('lobby_page') }}">Лобі</a>
         <a href="{{ url_for('rules_page') }}">Правила</a>
         {% if user %}
+            <a href="{{ url_for('skills_page') }}">Навички</a>
             {% if user.is_admin %}
                 <a href="{{ url_for('admin_users_page') }}">Адмін: Користувачі</a>
-                <a href="{{ url_for('admin_skills_page') }}">Адмін: Навички</a>
             {% endif %}
             <div class="user-chip">
                 <span>{{ user.nickname }}</span>

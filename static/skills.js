@@ -261,6 +261,19 @@ function renderSubclasses() {
     });
 }
 
+const skillAdminLink = document.querySelector('[data-skill-admin]');
+
+function skillEditLink(kind, id, name) {
+    const link = document.createElement('a');
+    const url = new URL(skillAdminLink.href);
+    url.searchParams.set(kind, id);
+    link.href = url.href;
+    link.className = 'skill-edit-link';
+    link.textContent = 'Редагувати';
+    link.setAttribute('aria-label', 'Редагувати: ' + name);
+    return link;
+}
+
 function renderGrid() {
     hideTooltip();
     if (!treeData || !gridEl) {
@@ -282,6 +295,7 @@ function renderGrid() {
         const header = document.createElement('div');
         header.className = 'skill-branch__header';
         header.textContent = branch.name;
+        if (skillAdminLink && branch.id) header.append(skillEditLink('branch', branch.id, branch.name));
         column.appendChild(header);
 
         const list = document.createElement('div');
@@ -384,7 +398,14 @@ function renderGrid() {
             });
             button.addEventListener('pointerleave', clearHold);
             button.addEventListener('pointercancel', clearHold);
-            list.appendChild(button);
+            if (skillAdminLink && skill.id) {
+                const row = document.createElement('div');
+                row.className = 'skill-node-row';
+                row.append(button, skillEditLink('skill', skill.id, label));
+                list.append(row);
+            } else {
+                list.append(button);
+            }
         });
 
         column.appendChild(list);
