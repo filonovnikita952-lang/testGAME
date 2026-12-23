@@ -20,6 +20,14 @@ const detailListEl = document.querySelector('[data-skill-detail-list]');
 const detailRequirementsEl = document.querySelector('[data-skill-detail-requirements]');
 const detailDescriptionEl = document.querySelector('[data-skill-detail-description]');
 
+const siteHeader = document.querySelector('.header');
+if (siteHeader) {
+    new ResizeObserver(() => {
+        const height = getComputedStyle(siteHeader).position === 'sticky' ? siteHeader.offsetHeight : 0;
+        detailEl.closest('.skills-shell').style.setProperty('--skills-top', height + 12 + 'px');
+    }).observe(siteHeader);
+}
+
 let treeData = null;
 let activeSkillIds = new Set();
 let currentCategoryIndex = 0;
@@ -162,7 +170,7 @@ let tipAnchor = null;
 if (tooltipEl) document.body.append(tooltipEl);
 
 function showTooltip(button, skill) {
-    if (!tooltipEl) return;
+    if (!tooltipEl || currentEditor) return;
     hideTooltip();
     tipAnchor = button;
     const title = document.createElement('strong');
@@ -228,6 +236,7 @@ function renderTabs() {
         button.setAttribute('aria-pressed', String(index === currentCategoryIndex));
         button.textContent = category.name;
         button.addEventListener('click', () => {
+            if (!leaveEditor()) return;
             currentCategoryIndex = index;
             currentSubclassIndex = 0;
             renderAll();
@@ -253,6 +262,7 @@ function renderSubclasses() {
         button.setAttribute('aria-pressed', String(index === currentSubclassIndex));
         button.textContent = subclass.name;
         button.addEventListener('click', () => {
+            if (!leaveEditor()) return;
             currentSubclassIndex = index;
             renderAll();
             subclassesEl.children[index].focus({preventScroll: true});
@@ -261,17 +271,148 @@ function renderSubclasses() {
     });
 }
 
-const skillAdminLink = document.querySelector('[data-skill-admin]');
+const editButtonTemplate = document.querySelector('[data-skill-edit-button]');
+let currentEditor = null;
 
-function skillEditLink(kind, id, name) {
-    const link = document.createElement('a');
-    const url = new URL(skillAdminLink.href);
-    url.searchParams.set(kind, id);
-    link.href = url.href;
-    link.className = 'skill-edit-link';
-    link.textContent = 'Редагувати';
-    link.setAttribute('aria-label', 'Редагувати: ' + name);
-    return link;
+function selectSkill(skill, node) {
+    hideTooltip();
+    lastSelectedSkill = skill;
+    renderSkillDetail(skill);
+    gridEl.querySelector('.is-selected')?.classList.remove('is-selected');
+    node.classList.add('is-selected');
+}
+
+function leaveEditor() {
+    if (!currentEditor) return true;
+    if (currentEditor.saving) return false;
+    if (currentEditor.dirty && !window.confirm('Скасувати незбережені зміни?')) return false;
+    currentEditor.close(false);
+    return true;
+}
+
+function editButton(record, host, node = null) {
+    const button = editButtonTemplate.content.firstElementChild.cloneNode(true);
+    const updateLabel = () => {
+        button.title = 'Редагувати: ' + record.name;
+        button.setAttribute('aria-label', button.title);
+    };
+    updateLabel();
+    button.addEventListener('click', () => {
+        if (currentEditor?.button === button) {
+            currentEditor.focus();
+            return;
+        }
+        if (!leaveEditor()) return;
+        hideTooltip();
+        if (node) selectSkill(record, node);
+        openEditor(record, host, button, node, updateLabel);
+    });
+    return button;
+}
+
+function openEditor(record, host, button, node, updateLabel) {
+    showHint('');
+    const form = document.querySelector('[data-skill-editor]').content.firstElementChild.cloneNode(true);
+    const fields = form.elements;
+    const error = form.querySelector('[role=alert]');
+    if (!node) {
+        form.querySelector('.skill-editor__fields').remove();
+        form.querySelector('[data-name-label]').textContent = 'Назва гілки';
+    }
+    for (const field of fields) {
+        if (!field.name) continue;
+        if (field.type === 'checkbox') field.checked = record[field.name];
+        else if (field.name === 'requirements') field.value = record.requirements.map(req => req.req_value).join('\n');
+        else field.value = record[field.name] ?? '';
+    }
+    // PATCH only modified fields so unrelated edits preserve requirement IDs and types.
+    const initial = new FormData(form);
+    function changes() {
+        const patch = {};
+        for (const [key, value] of new FormData(form)) {
+            if (value !== initial.get(key)) patch[key] = value;
+        }
+        if (node && fields.is_enabled.checked !== record.is_enabled) patch.is_enabled = fields.is_enabled.checked;
+        if ('requirements' in patch) {
+            patch.requirements = patch.requirements.split('\n').map(line => line.trim()).filter(Boolean);
+        }
+        return patch;
+    }
+
+    function close(restoreFocus = true) {
+        form.remove();
+        host.classList.remove('is-editing');
+        host.scrollTop = 0;
+        button.setAttribute('aria-expanded', 'false');
+        currentEditor = null;
+        if (restoreFocus) button.focus();
+    }
+    function focus() {
+        host.scrollTop = 0;
+        fields.namedItem('name').focus({preventScroll: true});
+        const top = host.getBoundingClientRect().top;
+        if (top < parseFloat(getComputedStyle(host).scrollMarginTop) || top + 140 > innerHeight) {
+            host.scrollIntoView({ block: 'start' });
+        }
+    }
+    const editor = {
+        button, close, focus, saving: false,
+        get dirty() { return Object.keys(changes()).length > 0; },
+    };
+    currentEditor = editor;
+    button.setAttribute('aria-expanded', 'true');
+    host.classList.add('is-editing');
+    host.append(form);
+    focus();
+    form.querySelector('[data-cancel]').onclick = () => close();
+    form.onkeydown = event => {
+        if (event.key === 'Escape' && !editor.saving) close();
+    };
+    form.onsubmit = async event => {
+        event.preventDefault();
+        if (editor.saving) return;
+        const patch = changes();
+        if (!Object.keys(patch).length) return close();
+        editor.saving = true;
+        error.textContent = '';
+        for (const field of fields) field.disabled = true;
+        try {
+            const resource = node ? 'skills' : 'branches';
+            const response = await fetch(`/admin/skills/${resource}/${record.id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(patch),
+            });
+            if (!response.ok) {
+                error.textContent = response.status === 403 || response.status === 401
+                    ? 'Перевірте вхід і права адміністратора.'
+                    : 'Не вдалося зберегти. Перевірте поля й повторіть спробу.';
+                return;
+            }
+            const tree = await response.json();
+            const branches = tree.categories.flatMap(category => category.subclasses.flatMap(sub => sub.branches));
+            const branch = branches.find(entry => entry.id === (node ? record.branch_id : record.id));
+            if (node) {
+                const saved = branch.skills.find(skill => skill.id === record.id);
+                if (!saved) throw new Error('Missing skill');
+                Object.assign(record, saved);
+                node.querySelector('.skill-node__label').textContent = record.name;
+                node.classList.toggle('skill-node--disabled', !record.is_enabled);
+                renderSkillDetail(record);
+            } else {
+                record.name = branch.name;
+                host.querySelector('span').textContent = record.name;
+            }
+            updateLabel();
+            close();
+            showHint('Зміни збережено.');
+        } catch {
+            error.textContent = 'Не вдалося підтвердити збереження. Перевірте з’єднання.';
+        } finally {
+            editor.saving = false;
+            for (const field of fields) field.disabled = false;
+        }
+    };
 }
 
 function renderGrid() {
@@ -294,8 +435,10 @@ function renderGrid() {
 
         const header = document.createElement('div');
         header.className = 'skill-branch__header';
-        header.textContent = branch.name;
-        if (skillAdminLink && branch.id) header.append(skillEditLink('branch', branch.id, branch.name));
+        const name = document.createElement('span');
+        name.textContent = branch.name;
+        header.append(name);
+        if (editButtonTemplate && branch.id) header.append(editButton(branch, header));
         column.appendChild(header);
 
         const list = document.createElement('div');
@@ -351,11 +494,8 @@ function renderGrid() {
             };
 
             button.addEventListener('click', () => {
-                hideTooltip();
-                lastSelectedSkill = skill;
-                renderSkillDetail(skill);
-                gridEl.querySelector('.is-selected')?.classList.remove('is-selected');
-                button.classList.add('is-selected');
+                if (!leaveEditor()) return;
+                selectSkill(skill, button);
                 if (window.matchMedia('(max-width: 900px)').matches) {
                     detailEl.focus();
                     detailEl.scrollIntoView({block: 'start'});
@@ -363,7 +503,7 @@ function renderGrid() {
             });
 
             const beginHold = (event) => {
-                if (!skill.id || !skill.is_enabled) {
+                if (currentEditor || !skill.id || !skill.is_enabled) {
                     return;
                 }
                 event.preventDefault();
@@ -398,10 +538,10 @@ function renderGrid() {
             });
             button.addEventListener('pointerleave', clearHold);
             button.addEventListener('pointercancel', clearHold);
-            if (skillAdminLink && skill.id) {
+            if (editButtonTemplate && skill.id) {
                 const row = document.createElement('div');
                 row.className = 'skill-node-row';
-                row.append(button, skillEditLink('skill', skill.id, label));
+                row.append(button, editButton(skill, detailEl, button));
                 list.append(row);
             } else {
                 list.append(button);
@@ -449,10 +589,13 @@ async function toggleSkill(skillId, isActive) {
         if (Array.isArray(payload.active_skill_ids)) {
             payload.active_skill_ids.forEach((id) => activeSkillIds.add(id));
         }
-        const keyboard = document.activeElement?.dataset.skillId === String(skillId);
-        renderGrid();
+        // Keep focus and any editor opened while the toggle request was in flight.
+        gridEl.querySelectorAll('.skill-node').forEach(node => {
+            const active = activeSkillIds.has(Number(node.dataset.skillId));
+            node.classList.toggle('skill-node--active', active);
+            node.setAttribute('aria-pressed', String(active));
+        });
         if (lastSelectedSkill) renderSkillDetail(lastSelectedSkill);
-        if (keyboard) gridEl.querySelector(`[data-skill-id="${skillId}"]`)?.focus({preventScroll: true});
     } catch (error) {
         showHint('Помилка мережі.');
     }
