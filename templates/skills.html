@@ -33,11 +33,51 @@
         <p class="skills-hint" role="status" data-skill-hint></p>
     </section>
 
+    {% if user.is_admin %}
+    <template data-skill-edit-button>
+        <button type="button" class="skill-edit" aria-expanded="false">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 16 16.5 3.5a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>
+            </svg>
+        </button>
+    </template>
+    <template data-skill-editor>
+        <form class="skill-editor">
+            <label><span data-name-label>Назва навички</span>
+                <input name="name" required maxlength="120" pattern=".*\S.*" title="Введіть назву">
+            </label>
+            <div class="skill-editor__fields">
+                <label>Опис<textarea name="description" rows="4" maxlength="9999"></textarea></label>
+                <label>Вартість<input name="cost_int" type="number" min="0" max="9999"></label>
+                <label>Тип<select name="ability_type">
+                    <option value="Passive">Пасивна</option>
+                    <option value="Active">Активна</option>
+                </select></label>
+                <label>Дистанція<select name="distance_type">
+                    <option value="SELF">На себе</option>
+                    <option value="INT_METERS">Метри</option>
+                </select></label>
+                <label>Відстань, м<input name="distance_int" type="number" min="0" max="9999"></label>
+                <label>Компоненти<input name="components"></label>
+                <label>Час активації, с<input name="cast_time_seconds" type="number" min="0" max="9999"></label>
+                <label>Тривалість, с<input name="duration_seconds" type="number" min="0" max="9999"></label>
+                <label>Вимоги (по одній у рядку)<textarea name="requirements" rows="3"></textarea></label>
+                <label class="skill-editor__enabled"><input type="checkbox" name="is_enabled"> Доступна для прокачки</label>
+            </div>
+            <div class="skill-editor__actions">
+                <div role="alert"></div>
+                <button type="submit" class="button">Зберегти</button>
+                <button type="button" class="button ghost" data-cancel>Скасувати</button>
+            </div>
+        </form>
+    </template>
+    {% endif %}
+
     <div class="skill-tooltip" id="skill-tooltip" role="tooltip" aria-hidden="true"></div>
 </section>
 
 <script>
     window.SKILL_PROFILE_ID = {{ user.id }};
 </script>
-<script src="{{ url_for('static', filename='skills.js', v='tree-3') }}" defer></script>
+<script src="{{ url_for('static', filename='skills.js', v='inline-4') }}" defer></script>
 {% endblock %}
