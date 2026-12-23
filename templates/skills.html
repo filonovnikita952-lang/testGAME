@@ -8,11 +8,12 @@
 <section class="skills-shell">
     <header class="skills-header">
         <div>
-            <p class="skills-eyebrow">DRA Skill Tree</p>
-            <h1>Прокачка персонажа</h1>
             <p class="muted">Рухайтеся вгору від основи кожної гілки. Спочатку активуйте попередні рівні.</p>
             <div class="skill-guide"><span><b>Натискання · Enter</b> Деталі навички</span><span><b>Утримання · Пробіл 1,5 с</b> Увімкнути або вимкнути</span></div>
         </div>
+        {% if user.is_admin %}
+            <a class="button ghost" href="{{ url_for('admin_skills_page') }}" data-skill-admin>Адмін: Навички</a>
+        {% endif %}
     </header>
 
     <section class="skills-panel">
@@ -38,5 +39,5 @@
 <script>
     window.SKILL_PROFILE_ID = {{ user.id }};
 </script>
-<script src="{{ url_for('static', filename='skills.js', v='tree-2') }}" defer></script>
+<script src="{{ url_for('static', filename='skills.js', v='tree-3') }}" defer></script>
 {% endblock %}

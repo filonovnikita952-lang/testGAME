@@ -173,9 +173,36 @@ function renderAdminTree() {
     adminContent.innerHTML = categoriesHtml || '<p class="muted">Структура поки порожня.</p>';
 }
 
+let initialEditTarget = new URLSearchParams(location.search);
+
 async function refreshTree() {
     adminTree = await requestJson('/api/skills/tree');
+    const params = initialEditTarget;
+    initialEditTarget = null;
+    const skillId = params?.get('skill');
+    const branchId = params?.get('branch');
+    let focusSelector;
+    if (/^[1-9][0-9]*$/.test(skillId || branchId || '')) {
+        for (const category of adminTree.categories) {
+            for (const subclass of category.subclasses) {
+                for (const branch of subclass.branches) {
+                    if (skillId ? !branch.skills.some(skill => String(skill.id) === skillId)
+                                : String(branch.id) !== branchId) continue;
+                    expandedCategories.add(String(category.id));
+                    expandedSubclasses.add(String(subclass.id));
+                    focusSelector = skillId
+                        ? `.admin-skill-node[data-skill-id="${skillId}"] [data-field="name"]`
+                        : `.admin-skill-branch[data-branch-id="${branchId}"] [data-field="branch-name"]`;
+                }
+            }
+        }
+    }
     renderAdminTree();
+    if (focusSelector) {
+        const field = adminContent.querySelector(focusSelector);
+        field?.focus({preventScroll: true});
+        field?.scrollIntoView({block: 'center'});
+    }
 }
 
 function collectSkillPayload(skillNode) {

@@ -79,3 +79,12 @@
     .skill-subclass, .skill-tab { flex: 1 1 120px; text-align: center; }
 }
 .header .brand .logo { width: clamp(46px,5vw,76px); height: 48px; object-fit: contain; }
+
+.page.page--skills { padding-block-start: 12px; }
+.page--skills .skills-shell { gap: 10px; }
+.page--skills .skills-header { gap: 8px; flex-wrap: wrap; }
+.page--skills .skills-header .muted { margin-block: 0 6px; }
+.skill-node-row { display: grid; gap: 4px; }
+.skill-edit-link { display: inline-block; color: var(--text); font-size: .85rem; text-decoration: underline; }
+.skill-node-row .skill-edit-link { justify-self: end; }
+.skill-branch__header .skill-edit-link { display: block; }
